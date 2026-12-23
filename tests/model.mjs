@@ -163,10 +163,10 @@ test('east-bank requests reuse the existing dispatch slots and update the trip l
   for(let i=0;i<200&&s.ride?.id!==11&&s.phase!=='end';i++){
     const choices=model.actions(s);
     let preferred={offer:'accept',pickup:'loop',route:'fast',voice:'explain',receipt:'next',dispatch:'wait'}[s.phase];
-    if(s.phase==='offer'&&s.ride.id===10)preferred='decline';
+    if(s.phase==='offer'&&[9,10].includes(s.ride.id))preferred='decline';
     s=model.apply(s,choices.includes(preferred)?preferred:choices.includes('tea')?'tea':choices[0]);
   }
-  assert.equal(s.ride.from,'zabkowska');
+  assert.equal(s.ride?.from,'zabkowska');
   assert.equal(s.ride.to,'bialo');
   const before=s.ledger;
   for(const choice of ['accept','meet','fast','follow'])s=model.apply(s,choice);
@@ -189,6 +189,6 @@ test('legacy saves repair pending road geometry while retaining the original iti
   assert.deepEqual(restored.ledger,legacy.ledger);
   assert.deepEqual(restored.journeys,legacy.journeys);
   assert.deepEqual(restored.ride.pickup.nodes,['nowy','ponwest','poneast','stadium']);
-  assert.deepEqual(routes.pathGeometry(legacy.journeys[0].nodes),['wisla','swietwest','swieteast','targowa','praga','gdeast','north']);
+  assert.deepEqual(routes.pathGeometry(legacy.journeys[0].nodes),['wisla','swietwest','swieteast','kijowska','targowa','praga','gdeast','north']);
   assert.equal(people.passengerFor(11,true).pickup,'nowy');
 });

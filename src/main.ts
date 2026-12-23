@@ -283,7 +283,7 @@ function bindSession(s:State){
     modal(w('nav'),`<canvas class="expanded-map" id="expanded-map" aria-label="${w('mapNote')}"></canvas>
       <ul class="navigation-key"><li>${w('mapLegendRoad')}</li><li>${w('mapLegendTransit')}</li><li>${w('mapLegendAccess')}</li></ul>
       <p class="small-note">${w('mapNote')}</p>`);
-    renderMap(by<HTMLCanvasElement>('expanded-map')!,s.location,visibleRoute(s),s.journeys,1,true);
+    view.openMap(by<HTMLCanvasElement>('expanded-map')!);
   };
   by<HTMLSelectElement>('wiper-select')!.onchange=event=>{
     wipers=(event.target as HTMLSelectElement).value as Wipers;view.wipers=wipers;persist();

@@ -72,6 +72,7 @@ export class Cockpit {
   private level=1;
   private mapTimer=0;
   private locator:HTMLElement|null=null;
+  private expandedMap:HTMLCanvasElement|null=null;
   private readonly car=image(artPath('cockpit'));
   private lastArt:Art|null=null;
   private fade=1;
@@ -82,6 +83,7 @@ export class Cockpit {
   attach(canvas:HTMLCanvasElement|null,phone:HTMLCanvasElement|null){
     this.frame?.disconnect();
     this.canvas=canvas;this.phone=phone;
+    this.expandedMap=null;
     this.locator=canvas?.parentElement?.querySelector('#location-name')??null;
     this.ctx=canvas?.getContext('2d',{alpha:false})??null;
     if(!canvas)return;
@@ -100,6 +102,19 @@ export class Cockpit {
       const next=travelLegs(route)[0];
       if(next)street(next.deck??places[next.to].art);
     }
+  }
+
+  openMap(canvas:HTMLCanvasElement){
+    this.expandedMap=canvas;
+    this.drawNavigation();
+  }
+
+  private drawNavigation(){
+    const location=this.state?.location??this.initial;
+    const route=this.animation?.nodes??this.route;
+    if(this.phone)renderMap(this.phone,location,route,[],this.progress,false);
+    if(this.expandedMap?.closest('dialog')?.open)
+      renderMap(this.expandedMap,location,route,this.state?.journeys??[],this.progress,true);
   }
 
   drive(journey:Journey|null){
@@ -157,7 +172,7 @@ export class Cockpit {
         if(this.fade>=.95)this.canvas.dataset.scene=this.art;
       }
       if(this.phone&&stamp>=this.mapTimer){
-        renderMap(this.phone,this.state?.location??this.initial,this.animation?.nodes??this.route,[],this.progress,false);
+        this.drawNavigation();
         this.mapTimer=stamp+(this.animation?66:440);
       }
       const paintCost=performance.now()-started;

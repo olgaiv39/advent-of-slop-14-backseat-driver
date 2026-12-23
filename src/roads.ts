@@ -63,7 +63,7 @@ export const roads: Edge[] = [
   road('konst','lazwest',3.45,'Trasa Łazienkowska','artery'),road('mokotow','south',4.7,'Czerniakowska','artery'),
   road('wisla','swietwest',.55,'Wybrzeże Kościuszkowskie','artery'),
   road('nowy','ponwest',1.55,'Al. Jerozolimskie','artery'),
-  road('ponwest','poneast',1.09,'Most Poniatowskiego','bridge',{deck:'bridge-pon'}),
+  road('ponwest','poneast',1.10,'Most Poniatowskiego','bridge',{deck:'bridge-pon'}),
   road('poneast','stadium',.64,'al. Zieleniecka'),
   road('poneast','saska',.48,'Francuska'),
   road('poneast','wiatraczna',2.65,'al. Waszyngtona','artery'),
@@ -194,7 +194,7 @@ export const otherCrossings = [
 ] as const;
 const legacyBridges: {a:Place; b:Place; via:Place[]}[] = [
   {a:'nowy',b:'stadium',via:['ponwest','poneast']},
-  {a:'wisla',b:'praga',via:['swietwest','swieteast','targowa']},
+  {a:'wisla',b:'praga',via:['swietwest','swieteast','kijowska','targowa']},
   {a:'lazeast',b:'stadium',via:['poneast']},
   {a:'stadium',b:'praga',via:['targowa']},
   {a:'praga',b:'north',via:['gdeast']},

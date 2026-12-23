@@ -210,7 +210,14 @@ async function main(){
       ['koneser','koneser','clear','koneser'],
       ['saska','saska','clear','saska'],
       ['wiatraczna','wiatraczna','snow','wiatraczna'],
-      ['stadium','stadium','heavy','rainy-evening'],
+      ['stadium','stadium','heavy','stadium'],
+      ['palace','palace','clear','palace'],
+      ['onz','onz','clear','rondo-onz'],
+      ['daszyn','wola','clear','rondo-daszynskiego'],
+      ['wola','wola-west','clear','wola'],
+      ['ochota','ochota','clear','ochota'],
+      ['mokotow','mokotow','clear','mokotow'],
+      ['bialo','bialo','clear','bialoleka'],
     ];
     for(const args of (capture?shots:shots.filter(([p])=>['koneser','saska','wiatraczna','stadium'].includes(p))))await scene(...args);
     await scene('zabkowska','zabkowska','rain','praga-mobile',[390,844],'pl');
@@ -231,11 +238,35 @@ async function main(){
     assert.equal((await saved(legacy)).state.settings.itinerary,'original');
     await command(legacy,'accept');
     await legacy.locator('#cockpit[data-scene="bridge-pon"]').waitFor();
-    assert.match(await legacy.locator('#location-name').textContent(),/Most Poniatowskiego/);
+    await legacy.locator('#location-name').filter({hasText:'Most Poniatowskiego'}).waitFor();
     await snap(legacy,'bridge-crossing');
     await legacy.locator('#cockpit[data-scene="stadium"]').waitFor();
     assert.equal((await saved(legacy)).state.location,'stadium');
     await legacy.close();
+
+    for(const [from,to,deck,name] of [
+      ['gdwest','gdeast','bridge-gd','Most Gdański'],
+      ['wzwest','wzeast','bridge-wz','Most Śląsko-Dąbrowski'],
+      ['siekwest','siekeast','bridge-siek','Most Siekierkowski'],
+    ]){
+      const crossing=await open(1280,800,false,false);
+      await crossing.addInitScript(({data,from,to,name})=>{
+        const state=data.state;
+        state.location=from;
+        state.minute=185;
+        state.ride={...state.ride,from:to,started:185,patience:100,
+          pickup:{nodes:[from,to],streets:[name],baseMinutes:3,km:1}};
+        data.reduced=false;
+        localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
+      },{data:originalEast,from,to,name});
+      await crossing.reload({waitUntil:'networkidle'});
+      await command(crossing,'accept');
+      await crossing.locator('#location-name').filter({hasText:name}).waitFor();
+      await crossing.locator(`#cockpit[data-scene="${deck}"]`).waitFor();
+      assert.equal((await saved(crossing)).state.location,to);
+      await snap(crossing,deck);
+      await crossing.close();
+    }
 
     const pickups=[
       ['praga',10,'Targowa','Targową','Targowa'],
@@ -247,6 +278,10 @@ async function main(){
       await p.addInitScript(({data,place,id})=>{
         const state=data.state;
         state.location=place;
+        if(place==='stadium'){
+          state.minute=305;
+          state.settings.mode='heavy';
+        }
         state.phase='pickup';
         state.ride={...state.ride,id,from:place,to:'central',patience:100,deadline:null,trip:null};
         localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
@@ -258,6 +293,7 @@ async function main(){
       }
       await p.locator('[data-lang="en"]').click();
       if(place==='praga')await snap(p,'wilenski-pickup');
+      if(place==='stadium')await snap(p,'rainy-evening');
       const before=(await saved(p)).state;
       await command(p,'loop');
       const after=(await saved(p)).state;

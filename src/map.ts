@@ -50,10 +50,10 @@ export function renderMap(canvas:HTMLCanvasElement, location:Place, route:Place[
     const labels:Place[]=[location,'praga','stadium','wiatraczna','saska','koneser','targowa','zabkowska',
       'bialo','airport','central','wola','mokotow','ochota','onz','palace','daszyn','konst','nowy','north'];
     const occupied:{x:number;y:number;w:number;h:number}[]=[];
-    for(const id of new Set(labels)){
-      const p=places[id];const [x,y]=xy(p.lon,p.lat);
-      c.fillStyle='#d5dad3';c.beginPath();c.arc(x,y,2,0,Math.PI*2);c.fill();
-      const labelW=c.measureText(p.short).width;
+    const annotate=(name:string,x:number,y:number,bridge=false)=>{
+      c.fillStyle=bridge?'#a5c0ba':'#d5dad3';
+      c.beginPath();c.arc(x,y,bridge?1.6:2,0,Math.PI*2);c.fill();
+      const labelW=c.measureText(name).width;
       const candidates=[
         [x+6,y-4],[x-labelW-7,y+3],[x+6,y+14],[x-labelW-7,y-14],
         [x+13,y-17],[x-labelW-15,y+18],[x+22,y+23],[x-labelW-21,y-20],
@@ -62,11 +62,22 @@ export function renderMap(canvas:HTMLCanvasElement, location:Place, route:Place[
       const fit=candidates.map(([tx,ty])=>({x:tx,y:ty-10,w:labelW+4,h:13})).find(box=>
         box.x>=5&&box.x+box.w<=w-5&&box.y>=2&&box.y+box.h<h-3&&
         occupied.every(other=>box.x+box.w<other.x||other.x+other.w<box.x||box.y+box.h<other.y||other.y+other.h<box.y));
-      if(!fit)continue;
+      if(!fit)return;
       occupied.push(fit);
       const tx=fit.x>x?fit.x-2:fit.x+fit.w,ty=fit.y+6;
       if(Math.hypot(tx-x,ty-y)>12)line([[x,y],[tx,ty]],'#91a8ad88',.55);
-      c.fillStyle='#e2e8dd';c.fillText(p.short,fit.x,fit.y+10);
+      c.fillStyle=bridge?'#a9c5c6':'#e2e8dd';c.fillText(name,fit.x,fit.y+10);
+    };
+    for(const id of new Set(labels)){
+      const p=places[id];annotate(p.short,...xy(p.lon,p.lat));
+    }
+    if(w>=460){
+      c.font='10px system-ui';
+      for(const edge of roads.filter(road=>road.kind==='bridge')){
+        const from=places[edge.a],to=places[edge.b];
+        const name=edge.street.replace('Most ','').split(' · ')[0]!;
+        annotate(name,...xy((from.lon+to.lon)/2,(from.lat+to.lat)/2),true);
+      }
     }
     const [rx,ry]=xy(20.993,52.275);c.font='italic 13px Georgia';c.fillStyle='#85a9bc';c.fillText('Wisła',rx,ry);
   }
