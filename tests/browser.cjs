@@ -303,8 +303,43 @@ async function main(){
       assert.equal(after.phase,'route');
       await p.close();
     }
+    const interchange=await open(1440,900,false,false);
+    await interchange.locator('#start-select').selectOption('targowa');
+    await start(interchange,'clear');
+    await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
+    const approaching=await saved(interchange);
+    approaching.state.ride.from='praga';
+    approaching.state.ride.patience=100;
+    approaching.state.ride.pickup={nodes:['targowa','praga'],streets:['Targowa'],km:.57,baseMinutes:3};
+    await interchange.evaluate(data=>localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data)),approaching);
+    await interchange.reload({waitUntil:'networkidle'});
+    await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
+    await command(interchange,'accept');
+    await interchange.locator('#cockpit[data-scene="wilenski"]').waitFor();
+    assert.equal((await saved(interchange)).state.location,'praga');
+    const scenePixels=()=>interchange.locator('#cockpit').evaluate(canvas=>{
+      const c=canvas.getContext('2d');
+      const crop=c.getImageData(canvas.width*.16,canvas.height*.36,canvas.width*.47,canvas.height*.16);
+      return Array.from(crop.data.filter((_,i)=>i%256===0));
+    });
+    await interchange.waitForTimeout(1800);
+    const tramFrame=await scenePixels();
+    await interchange.waitForTimeout(1800);
+    assert.notDeepEqual(await scenePixels(),tramFrame);
+    await interchange.close();
+
+    for(const mode of ['clear','rain']){
+      const p=await open(1440,900);
+      await p.locator('#start-select').selectOption('praga');
+      await start(p,mode);
+      await p.locator('#cockpit[data-scene="wilenski"]').waitFor();
+      await p.waitForTimeout(600);
+      assert((await p.locator('#location-name').textContent()).includes('Dworzec Wileński'));
+      if(capture)await p.screenshot({path:`qa-output/after-${mode}.jpg`,quality:90});
+      await p.close();
+    }
     assert.deepEqual(errors,[]);
-    console.log(`Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
+    console.log(`Passed the Targowa approach and animated Dworzec Wileński cockpit in clear weather and rain. Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

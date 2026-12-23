@@ -4,6 +4,8 @@ import type { State,Journey } from './engine';
 import { weatherAt } from './weather';
 import type { Weather } from './weather';
 import { renderMap } from './map';
+import { paintWilenskiTrams } from './wilenski';
+import type { Plate } from './wilenski';
 
 export const wiperModes=['off','intermittent','normal','fastWipe'] as const;
 export type Wipers=typeof wiperModes[number];
@@ -34,7 +36,7 @@ const lerp=(a:number,b:number,n:number)=>a+(b-a)*n;
 const fraction=(n:number)=>n-Math.floor(n);
 // Road centre and horizon in the original plates. Traffic shares the same vanishing point.
 const sceneLines:Partial<Record<Art,readonly [number,number]>>={
-  wilenski:[.52,.79],targowa:[.54,.76],zabkowska:[.73,.69],koneser:[.12,.66],
+  targowa:[.54,.76],zabkowska:[.73,.69],koneser:[.12,.66],
   saska:[.55,.72],wiatraczna:[.65,.78],stadium:[.18,.72],
   central:[.38,.73],onz:[.73,.80],bankowy:[.52,.77],ochota:[.31,.72],
   'wola-west':[.59,.70],wisla:[.56,.80],mokotow:[.52,.73],bialo:[.53,.70],
@@ -140,7 +142,9 @@ export class Cockpit {
   private look():Look{
     const s=this.state;const moving=this.progress<1?this.animation:null;
     const position=moving?journeyPosition(this.legs,this.progress):null;
-    const place=position?(position.fraction<.70?position.from:position.to):s?.location??this.initial;
+    const wilenskiApproach=position?.from==='targowa'&&position.to==='praga';
+    const cut=wilenskiApproach?.54:.70;
+    const place=position?(position.fraction<cut?position.from:position.to):s?.location??this.initial;
     let scene:Art=places[place].art;
     let caption=places[place].name as string;
     if(position){
@@ -202,24 +206,32 @@ export class Cockpit {
     }
     this.fade=this.reduced?1:Math.min(1,this.fade+dt*2.7);
     this.wetness=lerp(this.wetness,dry?0:look.weather==='snow'?.29:.68+precipitation*.30,this.reduced?1:.035);
+    const framing=(art:Art):Plate=>{
+      const wilenski=art==='wilenski';
+      const frameWidth=wilenski?Math.min(sceneWidth,w*1.28):sceneWidth;
+      const frameOffset=wilenski?(w-frameWidth)*.50:sceneOffset;
+      const expand=speed*(wilenski?.019:.033);
+      const shift=this.reduced?0:Math.sin(this.now*.52)*frameWidth*.005*speed;
+      const skyline=sceneLines[art]?.[1];
+      const height=wilenski ? .77:skyline ? .553/skyline:art==='palace'?.827:.795;
+      return {x:frameOffset-frameWidth*expand+shift,y:-h*expand*.5,width:frameWidth*(1+expand*2),height:h*height*(1+expand)};
+    };
     const cover=(art:Art|null,alpha:number)=>{
       if(!art)return;
       const texture=street(art);
       if(!texture.naturalWidth)return;
-      const expand=speed*.033;
-      const shift=this.reduced?0:Math.sin(this.now*.52)*sceneWidth*.005*speed;
-      const skyline=sceneLines[art]?.[1];
-      const height=skyline ? .553/skyline:art==='palace'?.827:.795;
+      const plate=framing(art);
       c.globalAlpha=alpha;
-      c.drawImage(texture,sceneOffset-sceneWidth*expand+shift,-h*expand*.5,sceneWidth*(1+expand*2),h*height*(1+expand));
+      c.drawImage(texture,plate.x,plate.y,plate.width,plate.height);
       c.globalAlpha=1;
     };
     if(this.fade<1)cover(this.lastArt,1);
     cover(this.art,this.fade);
     c.fillStyle=`rgba(5,11,25,${night})`;c.fillRect(0,0,w,h*.68);
     c.save();c.beginPath();c.rect(0,0,w,h*.674);c.clip();
-    const horizon=h*(this.art==='palace'?.535:.553);
-    const center=sceneOffset+sceneWidth*(this.art?sceneLines[this.art]?.[0]??.528:.528);
+    const wilenski=this.art==='wilenski'?framing('wilenski'):null;
+    const horizon=wilenski?wilenski.y+wilenski.height*.535:h*(this.art==='palace'?.535:.553);
+    const center=wilenski?wilenski.x+wilenski.width*.60:sceneOffset+sceneWidth*(this.art?sceneLines[this.art]?.[0]??.528:.528);
     if(dry){
       const roadMatte=c.createLinearGradient(0,horizon,0,h*.68);
       roadMatte.addColorStop(0,'#1c202700');roadMatte.addColorStop(1,'#20222963');
@@ -234,7 +246,8 @@ export class Cockpit {
       c.lineTo(center+w*.38,h*.685);c.lineTo(center-w*.44,h*.685);c.fill();
     }
     const neighborhood=this.art==='saska'||this.art==='zabkowska'||this.art==='koneser';
-    this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup,neighborhood);
+    if(wilenski)paintWilenskiTrams(c,wilenski,this.now,this.reduced,fog,this.fade);
+    else this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup,neighborhood);
     if(look.weather==='snow')this.drawSnow(c,w,h,horizon,precipitation);
     if(fog>.01){
       const distanceFog=c.createLinearGradient(0,h*.22,0,h*.68);
