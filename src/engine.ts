@@ -121,11 +121,12 @@ export function apply(state:State,action:Action):State {
       drive(s,r.pickup,false,pickupExtra(s));
       const impatience=conditions(s).factor.impatience;
       const elapsed=s.minute-r.started;
+      s.ledger.waiting+=elapsed;
       const risk=clamp((elapsed-r.patience+4)/34,0,.92);
       if(elapsed>r.patience*1.72||randomAt(s.settings.seed,1,s.index+60)<risk){
         time(s,2,'waiting');cancel(s,true);
       }else{
-        r.mood= -.013*elapsed*p.urgency*impatience;
+        r.mood=elapsed===0?0:-.013*elapsed*p.urgency*impatience;
         s.phase='pickup';
       }
     }

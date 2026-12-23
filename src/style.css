@@ -41,6 +41,7 @@ svg { inline-size: 1.1em; block-size: 1.1em; vertical-align: middle; flex: none;
 }
 .brand,.top-tools,.language { display: flex; align-items: center; gap: .55rem; }
 .brand { text-decoration: none; font: 1.07rem var(--serif); white-space: nowrap; }
+.brand-short { display: none; }
 .brand svg { width: 23px; height: 23px; color: var(--sand); }
 .mast-title { color: var(--muted); margin-right: auto; margin-left: 1.4rem; font: .67rem var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 .top-tools { justify-content: end; gap: 4px; }
@@ -277,8 +278,9 @@ dialog p { color: var(--muted); margin-top: .65rem; font-size: .86rem; }
 }
 @media (max-width: 400px) {
   .masthead { padding-inline: 9px; }
-  .brand { max-width: 96px; }
-  .reset { font-size: .65rem; max-width: 58px; }
+  .brand-long { display: none; }
+  .brand-short { display: inline; }
+  .reset > span, #pause > span { display: none; }
   #pause { font-size: .68rem; }
   #pause span { margin-left: .15rem; }
   .drive-tools { gap: 4px; }

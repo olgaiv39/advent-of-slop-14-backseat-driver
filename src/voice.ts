@@ -9,8 +9,8 @@ type Recognition={
 };
 type Constructor={
   new():Recognition;
-  available?:(arg:{langs:string[];processLocally:true})=>Promise<string>;
-  install?:(arg:{langs:string[];processLocally:true})=>Promise<boolean>;
+  available?:(arg:{langs:string[];processLocally:true;quality:'command'})=>Promise<string>;
+  install?:(arg:{langs:string[];processLocally:true;quality:'command'})=>Promise<boolean>;
 };
 const languages:Record<string,string[]> = {
   '1':['one','first','jeden','pierwsza','один','первый'],
@@ -68,10 +68,10 @@ export class Voice {
     try{
       const primary=locale[lang];
       let pack=primary;
-      let status=await C.available({langs:[pack],processLocally:true});
-      if(status==='unavailable'&&pack!=='en-US'){pack='en-US';status=await C.available({langs:[pack],processLocally:true});}
+      let status=await C.available({langs:[pack],processLocally:true,quality:'command'});
+      if(status==='unavailable'&&pack!=='en-US'){pack='en-US';status=await C.available({langs:[pack],processLocally:true,quality:'command'});}
       if(status==='downloadable'&&C.install){
-        if(!await C.install({langs:[pack],processLocally:true})){this.notify('voiceUnavailable');return;}
+        if(!await C.install({langs:[pack],processLocally:true,quality:'command'})){this.notify('voiceUnavailable');return;}
       }else if(status!=='available'){this.notify('voiceUnavailable');return;}
       const r=new C();
       if(!('processLocally' in r)){this.notify('voiceUnavailable');return;}

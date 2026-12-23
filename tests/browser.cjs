@@ -28,12 +28,15 @@ async function main(){
     p.on('response',resp=>{if(resp.url().startsWith(site)&&resp.status()>=400)errors.push(`${resp.status()} ${resp.url()}`);});
     await p.goto(site,{waitUntil:'networkidle'});
     await p.getByRole('heading',{level:1}).first().waitFor();
+    await p.locator('#cockpit[data-rendered]').waitFor();
     await paint(p);
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     return p;
   }
   async function snap(p,name,fullPage=false){
-    if(capture){await paint(p);await p.screenshot({path:`qa-output/${name}.jpg`,quality:84,fullPage});}
+    if(capture){
+      if(await p.locator('#cockpit').count())await p.locator('#cockpit[data-rendered]').waitFor();
+      await paint(p);await p.screenshot({path:`qa-output/${name}.jpg`,quality:84,fullPage});}
   }
   async function start(p,mode='rain'){
     await p.locator('#weather-select').selectOption(mode);
@@ -44,7 +47,7 @@ async function main(){
   try{
     const desktop=await open(1440,900);
     await snap(desktop,'desktop');
-    await start(desktop);
+    await start(desktop,'heavy');
     await desktop.waitForTimeout(330);
     await snap(desktop,'rainy-cockpit');
     assert.match(await desktop.locator('.ride-facts').textContent(),/PLN/);
@@ -69,7 +72,7 @@ async function main(){
     await snap(desktop,'passenger');
     if(capture){
       await desktop.setViewportSize({width:1200,height:630});
-      const style=await desktop.addStyleTag({content:'advent-badge{visibility:hidden}.masthead{min-height:50px;padding-top:5px}.scene{height:395px}.drive-tools{display:none}.decision-grid{padding-top:12px}.shift-panel{padding-bottom:0}.story h2{font-size:1.55rem}.decision{min-height:38px;padding-block:.3rem}.speaker{bottom:59px}'});
+      const style=await desktop.addStyleTag({content:'advent-badge{visibility:hidden}footer{display:none}.masthead{min-height:50px;padding-top:5px}.scene{height:395px}.drive-tools{display:none}.decision-grid{padding-top:12px}.shift-panel{padding-bottom:0}.story h2{font-size:1.55rem}.decision{min-height:38px;padding-block:.3rem}.speaker{bottom:59px}'});
       await desktop.evaluate(()=>scrollTo(0,0));await desktop.waitForTimeout(320);
       await desktop.screenshot({path:'qa-output/preview.png'});
       await style.evaluate(el=>el.remove());
@@ -148,7 +151,7 @@ async function main(){
     const voices=await open(1280,800,false,true,true);
     await voices.locator('#voice-button').click();await voices.locator('#voice-toggle').click();
     await voices.waitForFunction(()=>window.testRecognition?.processLocally===true);
-    assert.deepEqual(await voices.evaluate(()=>window.speechPackOptions),{langs:['en-US'],processLocally:true});
+    assert.deepEqual(await voices.evaluate(()=>window.speechPackOptions),{langs:['en-US'],processLocally:true,quality:'command'});
     await voices.evaluate(()=>window.speak('close'));
     await voices.evaluate(()=>window.speak('heavy rain'));
     assert.equal(await voices.locator('#weather-select').inputValue(),'heavy');

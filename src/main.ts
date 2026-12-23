@@ -50,6 +50,7 @@ const icons={
   pause:'M9 5v14m6-14v14',
   play:'m9 5 11 7-11 7Z',
   close:'m6 6 12 12M18 6 6 18',
+  reset:'M4 13a8 8 0 1 1 2.8 5.5M4 7v6h6',
   route:'M4 18c0-4 5-4 8-4s7-2 7-6M6 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm15-11a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
 };
 const icon=(key:keyof typeof icons)=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[key]}"/></svg>`;
@@ -73,18 +74,19 @@ function options<T extends string>(choices:readonly T[],current:T,label:(id:T)=>
 function numberMark(i:number){return `<span class="key-number" aria-hidden="true">${i}</span>`;}
 function render(journey:Journey|null=null){
   document.documentElement.lang=lang;
-  document.title=w('title')+' · Warsaw';
+  const city=lang==='pl'?'Warszawa':lang==='ru'?'Варшава':'Warsaw';
+  document.title=w('title')+' · '+city;
   const end=state?.phase==='end';
   const settings=!state;
   const sh=state;
   app.innerHTML=`
     <header class="masthead">
-      <a href="./" class="brand" aria-label="${w('title')}">${icon('wheel')}<span>${w('title')}</span></a>
+      <a href="./" class="brand" aria-label="${w('title')}">${icon('wheel')}<span class="brand-long">${w('title')}</span><span class="brand-short" aria-hidden="true">${city}</span></a>
       <span class="mast-title">${w('dispatch')}</span>
       <div class="top-tools">
         <button type="button" class="tool" id="voice-button" data-listening="${voice.on}" aria-label="${w('voice')}">${icon('mic')}<span>${w('voice')}</span></button>
-        ${sh&&!end?`<button class="tool" id="pause" aria-pressed="${paused}" type="button">${icon(paused?'play':'pause')}<span>${w(paused?'resume':'pause')}</span></button>`:''}
-        ${sh?`<button type="button" class="tool reset" id="restart">${w('reset')}</button>`:''}
+        ${sh&&!end?`<button class="tool" id="pause" aria-label="${w(paused?'resume':'pause')}" aria-pressed="${paused}"  type="button">${icon(paused?'play':'pause')}<span>${w(paused?'resume':'pause')}</span></button>`:''}
+        ${sh?`<button type="button" class="tool reset" id="restart" aria-label="${w('reset')}">${icon('reset')}<span>${w('reset')}</span></button>`:''}
         <nav class="language" aria-label="${w('languages')}">${languages.map(l=>`<button type="button" data-lang="${l}" lang="${l}" aria-current="${l===lang}">${l.toUpperCase()}</button>`).join('')}</nav>
       </div>
     </header>

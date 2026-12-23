@@ -60,6 +60,7 @@ export class Cockpit {
     if(!canvas)return;
     this.frame=new ResizeObserver(()=>this.resize());
     this.frame.observe(canvas);
+    this.nextPaint=0;
     this.resize();
   }
 
@@ -104,6 +105,7 @@ export class Cockpit {
       if(!this.paused&&this.animation)this.progress=Math.min(1,this.progress+(this.low?.058:.033)/2.75);
       if(this.progress>=1)this.animation=null;
       this.paint(this.ctx,this.w,this.h,this.look(),this.dpr,Math.max(dt,.026));
+      if(this.canvas&&this.car.naturalWidth&&imgs.get(artPath(this.art))?.naturalWidth)this.canvas.dataset.rendered='true';
       if(this.phone&&stamp>=this.mapTimer){
         renderMap(this.phone,this.state?.location??this.initial,this.animation?.nodes??this.route,[],this.progress,false);
         this.mapTimer=stamp+(this.animation?66:440);
@@ -122,7 +124,7 @@ export class Cockpit {
     const moving=this.progress<1?this.animation:null;
     const speed=moving?Math.sin(Math.PI*this.progress)*.82:0;
     const dry=look.weather==='clear';
-    const precipitation=look.weather==='heavy'?1:look.weather==='rain'?.57:look.weather==='snow'?.70:0;
+    const precipitation=(look.weather==='heavy'?1:look.weather==='rain'?.57:look.weather==='snow'?.70:0)*(.23+.77*look.blend);
     const rain=look.weather==='heavy'||look.weather==='rain';
     const fog=look.weather==='fog'?look.blend:look.weather==='heavy'?.27:look.weather==='snow'?.43:.0;
     const night=Math.min(.48,Math.max(0,(look.minute-65)/700));
@@ -147,6 +149,11 @@ export class Cockpit {
     c.save();c.beginPath();c.rect(0,0,w,h*.674);c.clip();
     const horizon=h*(this.art==='central'?.535:.558);
     const center=offset+width*.528;
+    if(dry){
+      const roadMatte=c.createLinearGradient(0,horizon,0,h*.68);
+      roadMatte.addColorStop(0,'#1c202700');roadMatte.addColorStop(1,'#20222963');
+      c.fillStyle=roadMatte;c.fillRect(0,horizon,w,h*.68-horizon);
+    }
     this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup);
     if(look.weather==='snow')this.drawSnow(c,w,h,horizon,precipitation);
     if(fog>.01){
@@ -157,6 +164,7 @@ export class Cockpit {
       c.fillStyle=distanceFog;c.fillRect(0,h*.22,w,h*.46);
     }
     if(rain||this.wetness>.18)this.drawWater(c,w,h,look.weather,precipitation,speed,dt);
+    if((rain||this.wetness>.20)&&this.wipers!=='off'&&this.sweep>=0)this.blades(c,w,h,this.sweep);
     c.restore();
     if(this.car.naturalWidth)c.drawImage(this.car,offset,0,width,h);
     if(look.actor!==null){
@@ -169,7 +177,6 @@ export class Cockpit {
         c.restore();
       }
     }
-    if((rain||this.wetness>.20)&&this.wipers!=='off'&&this.sweep>=0)this.blades(c,w,h,this.sweep);
   }
 
   private drawTraffic(c:CanvasRenderingContext2D,w:number,h:number,horizon:number,center:number,speed:number,fog:number,pickup:boolean){
@@ -187,6 +194,13 @@ export class Cockpit {
       c.beginPath();c.moveTo(x-scale*.74,y-scale*.06);c.lineTo(x-scale*.58,y-scale*.54);
       c.quadraticCurveTo(x,y-scale*.75,x+scale*.53,y-scale*.54);
       c.lineTo(x+scale*.79,y-scale*.04);c.lineTo(x+scale*.79,y+scale*.16);c.lineTo(x-scale*.76,y+scale*.16);c.fill();
+      if(scale>7){
+        c.fillStyle=front?'#66757c53':'#72818a67';
+        c.beginPath();c.moveTo(x-scale*.47,y-scale*.15);c.lineTo(x-scale*.36,y-scale*.43);
+        c.quadraticCurveTo(x,y-scale*.54,x+scale*.33,y-scale*.43);
+        c.lineTo(x+scale*.45,y-scale*.15);c.closePath();c.fill();
+        if(!front){c.fillStyle='#ded0b77e';c.fillRect(x-scale*.13,y+scale*.035,scale*.26,Math.max(1,scale*.06));}
+      }
       for(const sign of [-1,1]){
         const hx=x+scale*.55*sign;
         const radius=Math.max(2,scale*(.29+fog*.23));
