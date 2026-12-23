@@ -130,7 +130,10 @@ export class Cockpit {
     if(!this.w||!this.h)return;
     this.dpr=Math.min(this.low?1:1.55,devicePixelRatio||1,Math.sqrt(1_200_000/(this.w*this.h)));
     const x=Math.round(this.w*this.dpr),y=Math.round(this.h*this.dpr);
-    if(a.width!==x||a.height!==y){a.width=x;a.height=y;}
+    if(a.width!==x||a.height!==y){
+      a.width=x;a.height=y;
+      this.nextPaint=0;
+    }
     this.mapTimer=0;
   }
 
@@ -221,6 +224,14 @@ export class Cockpit {
       const roadMatte=c.createLinearGradient(0,horizon,0,h*.68);
       roadMatte.addColorStop(0,'#1c202700');roadMatte.addColorStop(1,'#20222963');
       c.fillStyle=roadMatte;c.fillRect(0,horizon,w,h*.68-horizon);
+    }
+    if(rain&&this.wetness>.2){
+      const roadSheen=c.createLinearGradient(0,horizon,0,h*.685);
+      roadSheen.addColorStop(0,'#778ea600');
+      roadSheen.addColorStop(1,`rgba(123,154,178,${this.wetness*.17})`);
+      c.fillStyle=roadSheen;
+      c.beginPath();c.moveTo(center-w*.02,horizon);c.lineTo(center+w*.02,horizon);
+      c.lineTo(center+w*.38,h*.685);c.lineTo(center-w*.44,h*.685);c.fill();
     }
     const neighborhood=this.art==='saska'||this.art==='zabkowska'||this.art==='koneser';
     this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup,neighborhood);

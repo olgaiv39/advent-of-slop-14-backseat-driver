@@ -92,7 +92,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
 export async function exportReport(s:State,lang:Language){
   const canvas=document.createElement('canvas');canvas.width=1440;canvas.height=1050;
   const c=canvas.getContext('2d');if(!c)throw Error('Canvas unavailable');
-  const texture=new Image();texture.src='./art/central.webp';
+  const texture=new Image();texture.src='./art/palace.webp';
   try{await texture.decode();}catch{/* typography and route map still render */}
   c.fillStyle='#efe4cf';c.fillRect(0,0,1440,1050);
   c.fillStyle='#111e28';c.fillRect(28,28,1384,305);

@@ -184,7 +184,9 @@ async function main(){
     if(capture){
       await east.setViewportSize({width:1200,height:630});
       await east.addStyleTag({content:'advent-badge{visibility:hidden}footer{display:none}.masthead{min-height:50px;padding-top:5px}.scene{height:412px}.drive-tools{display:none}.decision-grid{padding-top:10px}.shift-panel{padding-bottom:0}.story h2{font-size:1.55rem}.decision{min-height:38px;padding-block:.3rem}'});
-      await east.evaluate(()=>scrollTo(0,0));await paint(east);
+      await east.evaluate(()=>scrollTo(0,0));
+      await east.waitForTimeout(330);
+      assert((await east.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp'))).length>25000);
       await east.screenshot({path:'qa-output/preview.png'});
       await east.setViewportSize({width:1440,height:900});
     }
@@ -200,7 +202,7 @@ async function main(){
       await p.locator(`#cockpit[data-scene="${art}"]`).waitFor();
       assert.equal((await saved(p)).state.location,place);
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-      await snap(p,name);
+      await snap(p,name,mobile);
       await p.close();
     }
     const shots=[
