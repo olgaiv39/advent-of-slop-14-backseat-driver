@@ -10,7 +10,7 @@ import type { Plate } from './wilenski';
 export const wiperModes=['off','intermittent','normal','fastWipe'] as const;
 export type Wipers=typeof wiperModes[number];
 export type Look={weather:Weather;blend:number;minute:number;pickup:boolean;actor:number|null;scene:Art;caption:string};
-export const artPath=(art:Art|'cockpit')=>'./art/'+art+'.webp';
+export const artPath=(art:Art|'cockpit')=>`./art/${art}.webp${art==='wilenski'?'?v=plac-wilenski':''}`;
 export const driveDuration=(journey:Journey)=>Math.min(6500,3100+610*(journey.nodes.length-1));
 export const personPath=(id:number)=>'./people/'+id+'.webp';
 const imgs=new Map<string,HTMLImageElement>();
@@ -143,7 +143,7 @@ export class Cockpit {
     const s=this.state;const moving=this.progress<1?this.animation:null;
     const position=moving?journeyPosition(this.legs,this.progress):null;
     const wilenskiApproach=position?.from==='targowa'&&position.to==='praga';
-    const cut=wilenskiApproach?.54:.70;
+    const cut=wilenskiApproach ? .54 : .70;
     const place=position?(position.fraction<cut?position.from:position.to):s?.location??this.initial;
     let scene:Art=places[place].art;
     let caption=places[place].name as string;
@@ -206,6 +206,8 @@ export class Cockpit {
     }
     this.fade=this.reduced?1:Math.min(1,this.fade+dt*2.7);
     this.wetness=lerp(this.wetness,dry?0:look.weather==='snow'?.29:.68+precipitation*.30,this.reduced?1:.035);
+    const join=this.art==='wilenski'&&this.lastArt==='targowa'&&this.fade<1;
+    const transitionHorizon=lerp(.553,.77*.535,this.fade);
     const framing=(art:Art):Plate=>{
       const wilenski=art==='wilenski';
       const frameWidth=wilenski?Math.min(sceneWidth,w*1.28):sceneWidth;
@@ -213,7 +215,9 @@ export class Cockpit {
       const expand=speed*(wilenski?.019:.033);
       const shift=this.reduced?0:Math.sin(this.now*.52)*frameWidth*.005*speed;
       const skyline=sceneLines[art]?.[1];
-      const height=wilenski ? .77:skyline ? .553/skyline:art==='palace'?.827:.795;
+      const standardHeight=skyline ? .553/skyline : (art==='palace' ? .827 : .795);
+      const height=join&&art==='targowa' ? transitionHorizon/.76 : wilenski
+        ? (join ? transitionHorizon/.535 : .77) : standardHeight;
       return {x:frameOffset-frameWidth*expand+shift,y:-h*expand*.5,width:frameWidth*(1+expand*2),height:h*height*(1+expand)};
     };
     const cover=(art:Art|null,alpha:number)=>{

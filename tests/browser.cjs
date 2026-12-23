@@ -168,7 +168,7 @@ async function main(){
     const requested=[];
     const east=await open(1440,900);
     east.on('request',req=>{
-      const match=req.url().match(/\/art\/([a-z-]+)\.webp$/);
+      const match=req.url().match(/\/art\/([a-z-]+)\.webp(?:\?.*)?$/);
       if(match)requested.push(match[1]);
     });
     if(capture)await east.reload({waitUntil:'networkidle'});
@@ -314,8 +314,10 @@ async function main(){
     await interchange.evaluate(data=>localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data)),approaching);
     await interchange.reload({waitUntil:'networkidle'});
     await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
+    const tramRequest=interchange.waitForResponse(response=>response.url().endsWith('/art/wilenski-tram.webp')&&response.ok());
     await command(interchange,'accept');
     await interchange.locator('#cockpit[data-scene="wilenski"]').waitFor();
+    await tramRequest;
     assert.equal((await saved(interchange)).state.location,'praga');
     const scenePixels=()=>interchange.locator('#cockpit').evaluate(canvas=>{
       const c=canvas.getContext('2d');

@@ -18,12 +18,12 @@ const movements = [
     [.366,.987],[.408,.863],[.450,.772],[.464,.713],
     [.450,.671],[.402,.641],[.337,.625],[.244,.623],
     [.112,.642],[-.06,.676],
-  ], cue:9, inspection:.43 },
+  ], cue:9, inspection:.70 },
   { line:'23', paths:[
     [-.09,.655],[.043,.641],[.159,.627],[.292,.615],
     [.374,.611],[.429,.609],[.468,.602],[.488,.590],
     [.505,.575],[.511,.561],
-  ], cue:19, inspection:.40 },
+  ], cue:19, inspection:.52 },
 ] as const;
 const tracks=movements.map(({line,paths,cue,inspection})=>{
   const points=paths.map(onTrack);
@@ -45,6 +45,19 @@ function pointAt(track:Track,distance:number):Point {
 }
 
 export type Plate = {x:number;y:number;width:number;height:number};
+type Texture = readonly [x:number,y:number,width:number,height:number];
+const sideTexture:Texture=[0,0,512,160];
+const endTexture:Texture=[0,160,136,170];
+let skin:HTMLImageElement|undefined;
+
+function tramSkin(){
+  if(!skin){
+    skin=new Image();
+    skin.decoding='async';
+    skin.src='./art/wilenski-tram.webp';
+  }
+  return skin.naturalWidth?skin:null;
+}
 function viewPoint([sideways,depth,height]:Vertex,plate:Plate):{x:number;y:number;depth:number} {
   return {x:plate.x+plate.width*(vanishingX+focalX*sideways/depth),
     y:plate.y+plate.height*(vanishingY+focalY*(eyeHeight-height)/depth),depth};
@@ -57,7 +70,23 @@ function shape(c:CanvasRenderingContext2D,points:readonly Projected[],colour:str
   c.closePath();c.fill();
 }
 
-function carriage(c:CanvasRenderingContext2D,plate:Plate,front:Point,rear:Point,line:string,lights:boolean){
+function texture(c:CanvasRenderingContext2D,img:HTMLImageElement,source:Texture,quad:readonly [Projected,Projected,Projected,Projected]){
+  const [sx,sy,sw,sh]=source;
+  const [tl,tr,br,bl]=quad;
+  // Split the face into two affine triangles using the same projected diagonal.
+  const triangle=(origin:Projected,u:Projected,v:Projected,opposite=false)=>{
+    c.save();
+    c.beginPath();c.moveTo(origin.x,origin.y);c.lineTo(u.x,u.y);c.lineTo(v.x,v.y);c.closePath();c.clip();
+    const sign=opposite?-1:1;
+    c.transform(sign*(u.x-origin.x)/sw,sign*(u.y-origin.y)/sw,sign*(v.x-origin.x)/sh,sign*(v.y-origin.y)/sh,origin.x,origin.y);
+    c.drawImage(img,sx,sy,sw,sh,opposite?-sw:0,opposite?-sh:0,sw,sh);
+    c.restore();
+  };
+  triangle(tl,tr,bl);
+  triangle(br,bl,tr,true);
+}
+
+function carriage(c:CanvasRenderingContext2D,plate:Plate,front:Point,rear:Point,line:string,leading:boolean,trailing:boolean,skin:HTMLImageElement){
   const [fx,fy]=front,[rx,ry]=rear;
   const length=Math.hypot(fx-rx,fy-ry);
   if(length<.1)return;
@@ -67,36 +96,30 @@ function carriage(c:CanvasRenderingContext2D,plate:Plate,front:Point,rear:Point,
   const nearFront=p(1,0,0).depth<p(0,0,0).depth;
   const side=p(.5,1.14,0).depth<p(.5,-1.14,0).depth?1.14:-1.14;
   const far=-side;
-  const panel=(start:number,end:number,low:number,high:number,colour:string)=>
-    shape(c,[p(start,side,low),p(end,side,low),p(end,side,high),p(start,side,high)],colour);
-  shape(c,[p(0,far,.04),p(1,far,.04),p(1,side,.04),p(0,side,.04)],'#111417ca');
-  panel(0,1,.20,1.02,'#9b261e');
-  panel(0,1,1.02,2.88,'#d7a646');
-  panel(0,1,1.31,2.64,'#232d35');
-  for(const [a,b] of [[.06,.21],[.25,.42],[.46,.63],[.67,.82],[.86,.97]] as const){
-    panel(a,b,1.43,2.54,'#566069');
-    panel(a,b,1.49,2.36,'#3b4348');
-    panel(a,b,1.48,1.61,'#bf9c6380');
-  }
-  panel(.44,.45,.56,2.69,'#292926');
-  panel(.63,.645,.56,2.69,'#292926');
-  panel(0,1,2.81,3.10,'#827960');
-  shape(c,[p(0,far,3.10),p(1,far,3.10),p(1,side,3.10),p(0,side,3.10)],'#595d5c');
+  shape(c,[p(0,far,.03),p(1,far,.03),p(1,side,.03),p(0,side,.03)],'#111417ca');
+  const body=[p(0,side,3.10),p(1,side,3.10),p(1,side,.19),p(0,side,.19)] as const;
+  shape(c,body,'#65412e');
+  texture(c,skin,sideTexture,body);
+  shape(c,[p(0,far,3.10),p(1,far,3.10),p(1,side,3.10),p(0,side,3.10)],'#595a56');
   const end=nearFront?1:0;
-  const face=(a:number,b:number,low:number,high:number,colour:string)=>
-    shape(c,[p(end,a,low),p(end,b,low),p(end,b,high),p(end,a,high)],colour);
-  face(-1.14,1.14,.20,2.94,'#d5a750');
-  face(-1.07,1.07,.20,.88,'#a12821');
-  face(-.95,.95,1.20,2.75,'#202a33');
-  face(-.82,.82,1.46,2.31,'#33414b');
-  face(-.56,.54,2.37,2.64,'#151c1c');
-  if(lights){
-    const sign=p(end,0,2.43);
+  const left=nearFront?1.14:-1.14;
+  const face=[p(end,left,3.10),p(end,-left,3.10),p(end,-left,.19),p(end,left,.19)] as const;
+  shape(c,face,'#3c3936');
+  if(!leading&&!trailing){
+    const hinge=p(.34,0,3.10),arm=p(.71,0,4.27),contact=p(.49,0,4.86);
+    const a=p(.48,-.56,4.86),b=p(.48,.56,4.86);
+    c.strokeStyle='#2f3333';c.lineWidth=Math.max(.65,plate.width*.06/contact.depth);
+    c.beginPath();c.moveTo(hinge.x,hinge.y);c.lineTo(arm.x,arm.y);c.lineTo(contact.x,contact.y);
+    c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+  }
+  if(nearFront?leading:trailing){
+    texture(c,skin,endTexture,face);
+    const sign=p(end,0,2.56);
     c.fillStyle='#ffcb70';
-    c.font=`600 ${Math.max(3,plate.height*.40/sign.depth)}px monospace`;
+    c.font=`600 ${Math.max(3,plate.height*.35/sign.depth)}px monospace`;
     c.textAlign='center';c.fillText(line,sign.x,sign.y);
     for(const v of [-.78,.78]){
-      const light=p(end,v,.75);
+      const light=p(end,v,.73);
       c.fillStyle=nearFront?'#fff0c1':'#f0503d';
       c.beginPath();c.ellipse(light.x,light.y,Math.max(1,plate.width*.10/light.depth),Math.max(.7,plate.height*.12/light.depth),0,0,2*Math.PI);c.fill();
     }
@@ -104,22 +127,24 @@ function carriage(c:CanvasRenderingContext2D,plate:Plate,front:Point,rear:Point,
 }
 
 export function paintWilenskiTrams(c:CanvasRenderingContext2D,plate:Plate,seconds:number,still:boolean,fog:number,alpha:number){
-  const cars:{front:Point;rear:Point;line:string;lights:boolean;depth:number}[]=[];
+  const image=tramSkin();
+  if(!image)return;
+  const cars:{front:Point;rear:Point;line:string;leading:boolean;trailing:boolean;depth:number}[]=[];
   for(const track of tracks){
     // Offset releases so that the three vehicles do not enter the switches together.
-    const elapsed=(seconds-track.cue+240)%40;
+    const elapsed=(seconds-track.cue+240)%48;
     const ramps=elapsed<3?elapsed*elapsed/6:elapsed-1.5;
     const head=still?track.length*track.inspection:27+ramps*6.2;
     if(head>track.length+27)continue;
     for(let i=0;i<3;i++){
       const n=head-i*9.1;
       const front=pointAt(track,n),rear=pointAt(track,n-8.8);
-      cars.push({front,rear,line:track.line,lights:i===0||i===2,depth:viewPoint([front[0],front[1],0],plate).depth});
+      cars.push({front,rear,line:track.line,leading:i===0,trailing:i===2,depth:viewPoint([front[0],front[1],0],plate).depth});
     }
   }
   c.save();
   c.globalAlpha=alpha*(1-fog*.27);
   cars.sort((a,b)=>b.depth-a.depth);
-  for(const car of cars)carriage(c,plate,car.front,car.rear,car.line,car.lights);
+  for(const car of cars)carriage(c,plate,car.front,car.rear,car.line,car.leading,car.trailing,image);
   c.restore();
 }
