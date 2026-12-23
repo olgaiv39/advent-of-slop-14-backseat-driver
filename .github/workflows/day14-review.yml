@@ -1,0 +1,15 @@
+name: Check Day 14 assignment and Pages publishing
+on:
+  push:
+    branches: [day14-review]
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    steps:
+      - name: Read the original assignment
+        continue-on-error: true
+        run: |
+          curl -fsSL --max-time 15 https://advent-of-slop.quesma.com/day/14/ | head -180
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
