@@ -1,18 +1,18 @@
-import { activeEvents, hubs, places, route } from './roads';
+import { activeEvents, hubs, places, route, viaBridge } from './roads';
 import type { Place,Route,TrafficEvent } from './roads';
 import { commission, distance, earnings, fare, initialLedger, cents } from './economy';
 import type { Economy,Ledger,Vehicle } from './economy';
-import { pool, passengers, reaction, responses } from './passengers';
+import { pool, passengerFor, reaction, responses } from './passengers';
 import type { Response } from './passengers';
 import { randomAt, weatherAt } from './weather';
 import type { WeatherMode,WeatherTuning } from './weather';
 
 export const endMinute=540;
 export const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
-export type Settings={seed:number; mode:WeatherMode;start:Place;vehicle:Vehicle;economy:Economy;weatherTuning?:WeatherTuning};
+export type Settings={seed:number; mode:WeatherMode;start:Place;vehicle:Vehicle;economy:Economy;weatherTuning?:WeatherTuning;itinerary?:'original'|'east-bank'};
 export type Phase='offer'|'pickup'|'route'|'voice'|'receipt'|'dispatch'|'end';
 export type Action='accept'|'decline'|'meet'|'loop'|'cancel'|'fast'|'short'|Response|'next'|'wait'|'shortBreak'|'tea'|'meal'|'end'|`move:${Place}`;
-export type Pay={id:number;gross:number; tip:number;rating:number;net:number;km:number; elapsed:number;helpful:boolean;demanding:number; onTime:boolean|null};
+export type Pay={id:number;destination?:Place;gross:number; tip:number;rating:number;net:number;km:number; elapsed:number;helpful:boolean;demanding:number; onTime:boolean|null};
 export type Journey={nodes:Place[];paid:boolean;minutes:number};
 export type Log={minute:number;action:Action|'cancellation';person:number|null};
 export type Choice={key:string; action:Action};
@@ -50,7 +50,7 @@ const drive=(s:State,r:Route,paid:boolean,accessKm=0)=>{
 const cost=(s:State)=>s.ledger.energy+s.ledger.wear;
 export function begin(settings:Settings):State {
   const {seed}=settings;
-  const s:State={version:1,settings:structuredClone(settings),phase:'dispatch',minute:0,location:settings.start,index:0,ride:null,
+  const s:State={version:1,settings:{...structuredClone(settings),itinerary:settings.itinerary??'east-bank'},phase:'dispatch',minute:0,location:settings.start,index:0,ride:null,
     ledger:initialLedger(),fatigue:11,stress:5,quality:0,cancelled:0,finished:[],journeys:[],log:[],policy:[],
     shifts:{tram:0,train:0,concert:0,closure:0,airport:0}};
   (Object.keys(s.shifts) as TrafficEvent[]).forEach((key,i)=>s.shifts[key]=Math.floor(randomAt(seed,3,i)*23)-11);
@@ -61,7 +61,7 @@ function offer(s:State){
   if(s.minute>=endMinute||s.fatigue>=82){s.ride=null;s.phase=s.minute>=endMinute?'end':'dispatch';return;}
   const entry=pool(s.settings.seed)[s.index];
   if(!entry){time(s,Math.max(0,endMinute-s.minute),'idle');s.ride=null;s.phase='end';return;}
-  const p=passengers[entry.id]!;
+  const p=passengerFor(entry.id,s.settings.itinerary==='original');
   const weather=conditions(s).factor;
   const search=(s.index===0?0:(6+randomAt(s.settings.seed,1,s.index)*10)/(places[s.location].demand*weather.demand));
   const idle=Math.max(0,entry.at-s.minute,search);
@@ -82,11 +82,11 @@ export const planned=(s:State,choice:'time'|'distance')=>{
   return route(s.location,r.to,s.minute,events(s),choice);
 };
 export const pickupExtra=(s:State)=>{
-  const p=passengers[s.ride!.id]!;
+  const p=passengerFor(s.ride!.id,s.settings.itinerary==='original');
   return (p.issue==='exit'||p.issue==='airport'||p.issue==='wrong'?.26:.08)*(conditions(s).factor.time-1);
 };
 export function actions(s:State):Action[]{
-  const p=s.ride?passengers[s.ride.id]:undefined;
+  const p=s.ride?passengerFor(s.ride.id,s.settings.itinerary==='original'):undefined;
   switch(s.phase){
     case 'offer':return [...(s.fatigue<82?['accept' as const]:[]),'decline','end'];
     case 'pickup':return p?.issue==='none'?['meet','cancel']:['meet','loop','cancel'];
@@ -111,7 +111,8 @@ export function apply(state:State,action:Action):State {
   if(!actions(state).includes(action))return state;
   const s=structuredClone(state);
   const r=s.ride;
-  const p=r?passengers[r.id]:undefined;
+  const original=s.settings.itinerary==='original';
+  const p=r?passengerFor(r.id,original):undefined;
   s.policy.push({key:policyKey(s),action});
   s.log.push({minute:s.minute,action,person:r?.id??null});
   if(action==='end'){s.phase='end';return s;}
@@ -160,13 +161,22 @@ export function apply(state:State,action:Action):State {
     let final=planned(s,r.choice);
     const quickest=planned(s,'time');
     const shortest=planned(s,'distance');
-    if(chosen==='follow'){
+    const proposed=!original&&r.id===2?'bridge-wz':!original&&r.id===5?'bridge':null;
+    const suggested=proposed&&(chosen==='follow'||chosen==='check')?viaBridge(s.location,r.to,s.minute,events(s),proposed):null;
+    if(chosen==='follow'&&proposed){
+      final=suggested??quickest;
+      r.advice=Boolean(suggested&&suggested.baseMinutes<Math.max(quickest.baseMinutes,shortest.baseMinutes)+.01&&suggested.nodes.join()!==shortest.nodes.join());
+      r.mood+=r.advice?.23:-.12;
+      if(!suggested)time(s,1.3,'waiting');
+    } else if(chosen==='follow'){
       final=p.advice?quickest:shortest;
       if(p.advice){r.advice=true;r.mood+=.23;}
       else {time(s,4.7*weather.factor.time,'waiting');r.mood-=.20;}
     } else if(chosen==='check'){
       final=quickest;
-      r.advice=p.advice&&(p.prompt==='bridge'||p.prompt==='shortcut')&&quickest.baseMinutes<=shortest.baseMinutes;
+      r.advice=proposed
+        ?Boolean(suggested&&suggested.nodes.join()===quickest.nodes.join()&&shortest.baseMinutes-quickest.baseMinutes>.5)
+        :p.advice&&(p.prompt==='bridge'||p.prompt==='shortcut')&&quickest.baseMinutes<=shortest.baseMinutes;
     } else if(chosen==='change'&&p.alternate){
       r.to=p.alternate;
       final=planned(s,r.choice);
@@ -182,7 +192,7 @@ export function apply(state:State,action:Action):State {
     const cut=commission(r.quoted,s.settings.economy);
     s.ledger.gross+=r.quoted;s.ledger.tips+=tip;s.ledger.commission+=cut;
     s.quality+=rating;
-    s.finished.push({id:r.id,gross:r.quoted,tip,rating,net:cents(r.quoted+tip-cut-cost(s)+r.costBefore),
+    s.finished.push({id:r.id,destination:r.to,gross:r.quoted,tip,rating,net:cents(r.quoted+tip-cut-cost(s)+r.costBefore),
       km:final.km,elapsed,helpful:r.advice,demanding:late*.06+p.confidence+p.urgency+(5-rating),onTime:r.deadline===null?null:missed===0});
     s.phase='receipt';
   }else if(s.phase==='receipt'){

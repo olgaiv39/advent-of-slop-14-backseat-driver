@@ -2,7 +2,7 @@ import { totals } from './engine';
 import type { State,Phase,Action } from './engine';
 import { t,num,money,clock,actionName,phaseName,weatherName,shiftSummary } from './i18n';
 import type { Language,Word } from './i18n';
-import { passengers } from './passengers';
+import { passengers, passengerFor } from './passengers';
 import { places } from './roads';
 import { renderMap } from './map';
 import { weatherModes,weatherSchedule } from './weather';
@@ -70,7 +70,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
         <div><dt>${t(lang,'highest')}</dt><dd>${best?`${person(best.id)} · ${money(lang,best.net)}`:'—'}</dd></div>
         <div><dt>${t(lang,'lowest')}</dt><dd>${worst?`${person(worst.id)} · ${money(lang,worst.net)}`:'—'}</dd></div>
         <div><dt>${t(lang,'demanding')}</dt><dd>${demanded?person(demanded.id):'—'}</dd></div>
-        <div><dt>${t(lang,'helpful')}</dt><dd>${helpful?`${person(helpful.id)} · ${places[passengers[helpful.id]!.dest].short}`:'—'}</dd></div>
+        <div><dt>${t(lang,'helpful')}</dt><dd>${helpful?`${person(helpful.id)} · ${places[helpful.destination??passengerFor(helpful.id,s.settings.itinerary==='original').dest].short}`:'—'}</dd></div>
       </dl></section></div>
    <section id="weather-comparison" class="comparison">
      <p class="eyebrow">${t(lang,'history')} · ${weatherName(lang,s.settings.mode)}</p><h2>${t(lang,'compareTitle')}</h2><p>${t(lang,'compareIntro')}</p>
@@ -92,7 +92,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
 export async function exportReport(s:State,lang:Language){
   const canvas=document.createElement('canvas');canvas.width=1440;canvas.height=1050;
   const c=canvas.getContext('2d');if(!c)throw Error('Canvas unavailable');
-  const texture=new Image();texture.src='./art/central.webp';
+  const texture=new Image();texture.src='./art/palace.webp';
   try{await texture.decode();}catch{/* typography and route map still render */}
   c.fillStyle='#efe4cf';c.fillRect(0,0,1440,1050);
   c.fillStyle='#111e28';c.fillRect(28,28,1384,305);

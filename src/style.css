@@ -202,6 +202,12 @@ dialog p { color: var(--muted); margin-top: .65rem; font-size: .86rem; }
 #voice-status { color: var(--aqua); min-height: 1.4rem; margin-block: 10px; }
 .confirm-options { display: flex; gap: 8px; margin-top: 13px; justify-content: end; }
 .confirm-options .key-number { margin-right: 7px; }
+.navigation-key { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: .7rem 0 0; padding: 0; list-style: none; font-size: .75rem; color: var(--muted); }
+.navigation-key li { display: inline-flex; gap: .4rem; align-items: center; }
+.navigation-key li::before { content: ''; display: inline-block; width: 16px; height: 0; border-top: 2px solid #9eb1a8; }
+.navigation-key li:nth-child(2)::before { border-top: 2px dotted #ac8993; }
+.navigation-key li:nth-child(3)::before { border-top: 2px dashed #7b909a; }
+
 .expanded-map { display: block; width: 100%; height: min(61vh,460px); }
 #notice { display: none; }
 #notice.notifying { display: block; position: fixed; bottom: 14px; right: 14px; z-index: 20; padding: 8px 14px; background: #243746; border: 1px solid #8cb4b48a; font-size: .8rem; }

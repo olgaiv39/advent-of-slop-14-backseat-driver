@@ -165,8 +165,146 @@ async function main(){
     const beforeCanvas=await animation.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp'));
     await animation.waitForTimeout(420);
     assert.notEqual(await animation.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp')),beforeCanvas);
+    const requested=[];
+    const east=await open(1440,900);
+    east.on('request',req=>{
+      const match=req.url().match(/\/art\/([a-z-]+)\.webp$/);
+      if(match)requested.push(match[1]);
+    });
+    if(capture)await east.reload({waitUntil:'networkidle'});
+    await east.locator('#start-select').selectOption('praga');
+    await start(east,'rain');
+    await east.locator('#cockpit[data-scene="wilenski"]').waitFor();
+    assert(!requested.some(art=>['wiatraczna','bridge-siek','bialo','ochota'].includes(art)));
+    await snap(east,'praga-after');
+    await east.locator('#open-map').click();
+    assert.match(await east.locator('.navigation-key').textContent(),/pedestrian|foot/);
+    await snap(east,'road-map');
+    await east.keyboard.press('Escape');
+    if(capture){
+      await east.setViewportSize({width:1200,height:630});
+      await east.addStyleTag({content:'advent-badge{visibility:hidden}footer{display:none}.masthead{min-height:50px;padding-top:5px}.scene{height:412px}.drive-tools{display:none}.decision-grid{padding-top:10px}.shift-panel{padding-bottom:0}.story h2{font-size:1.55rem}.decision{min-height:38px;padding-block:.3rem}'});
+      await east.evaluate(()=>scrollTo(0,0));
+      await east.waitForTimeout(330);
+      assert((await east.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp'))).length>25000);
+      await east.screenshot({path:'qa-output/preview.png'});
+      await east.setViewportSize({width:1440,height:900});
+    }
+    const originalEast=await saved(east);
+    await east.close();
+
+    async function scene(place,art,mode,name,viewport=[1440,900],language='en'){
+      const mobile=viewport[0]<500;
+      const p=await open(viewport[0],viewport[1],mobile);
+      if(language!=='en')await p.locator(`[data-lang="${language}"]`).click();
+      await p.locator('#start-select').selectOption(place);
+      await start(p,mode);
+      await p.locator(`#cockpit[data-scene="${art}"]`).waitFor();
+      assert.equal((await saved(p)).state.location,place);
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await snap(p,name,mobile);
+      await p.close();
+    }
+    const shots=[
+      ['praga','wilenski','clear','wilenski'],
+      ['targowa','targowa','clear','targowa'],
+      ['zabkowska','zabkowska','clear','zabkowska'],
+      ['koneser','koneser','clear','koneser'],
+      ['saska','saska','clear','saska'],
+      ['wiatraczna','wiatraczna','snow','wiatraczna'],
+      ['stadium','stadium','heavy','stadium'],
+      ['palace','palace','clear','palace'],
+      ['onz','onz','clear','rondo-onz'],
+      ['daszyn','wola','clear','rondo-daszynskiego'],
+      ['wola','wola-west','clear','wola'],
+      ['ochota','ochota','clear','ochota'],
+      ['mokotow','mokotow','clear','mokotow'],
+      ['bialo','bialo','clear','bialoleka'],
+    ];
+    for(const args of (capture?shots:shots.filter(([p])=>['koneser','saska','wiatraczna','stadium'].includes(p))))await scene(...args);
+    await scene('zabkowska','zabkowska','rain','praga-mobile',[390,844],'pl');
+
+    const legacy=await open(1440,900,false,false);
+    await legacy.addInitScript(savedGame=>{
+      const state=savedGame.state;
+      delete state.settings.itinerary;
+      state.location='nowy';
+      state.minute=160;
+      state.ride={...state.ride,id:5,from:'stadium',to:'konst',started:160,patience:100,
+        pickup:{nodes:['nowy','stadium'],streets:['Most Poniatowskiego'],baseMinutes:8,km:2.65}};
+      savedGame.reduced=false;
+      localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(savedGame));
+    },originalEast);
+    await legacy.reload({waitUntil:'networkidle'});
+    assert.deepEqual((await saved(legacy)).state.ride.pickup.nodes,['nowy','ponwest','poneast','stadium']);
+    assert.equal((await saved(legacy)).state.settings.itinerary,'original');
+    await command(legacy,'accept');
+    await legacy.locator('#cockpit[data-scene="bridge-pon"]').waitFor();
+    await legacy.locator('#location-name').filter({hasText:'Most Poniatowskiego'}).waitFor();
+    await snap(legacy,'bridge-crossing');
+    await legacy.locator('#cockpit[data-scene="stadium"]').waitFor();
+    assert.equal((await saved(legacy)).state.location,'stadium');
+    await legacy.close();
+
+    for(const [from,to,deck,name] of [
+      ['gdwest','gdeast','bridge-gd','Most Gdański'],
+      ['wzwest','wzeast','bridge-wz','Most Śląsko-Dąbrowski'],
+      ['siekwest','siekeast','bridge-siek','Most Siekierkowski'],
+    ]){
+      const crossing=await open(1280,800,false,false);
+      await crossing.addInitScript(({data,from,to,name})=>{
+        const state=data.state;
+        state.location=from;
+        state.minute=185;
+        state.ride={...state.ride,from:to,started:185,patience:100,
+          pickup:{nodes:[from,to],streets:[name],baseMinutes:3,km:1}};
+        data.reduced=false;
+        localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
+      },{data:originalEast,from,to,name});
+      await crossing.reload({waitUntil:'networkidle'});
+      await command(crossing,'accept');
+      await crossing.locator('#location-name').filter({hasText:name}).waitFor();
+      await crossing.locator(`#cockpit[data-scene="${deck}"]`).waitFor();
+      assert.equal((await saved(crossing)).state.location,to);
+      await snap(crossing,deck);
+      await crossing.close();
+    }
+
+    const pickups=[
+      ['praga',10,'Targowa','Targową','Targowa'],
+      ['koneser',9,'Białostocka','Białostocką','Białostocka'],
+      ['stadium',5,'Zieleniecka','Zielenieckiej','Zieleniecka'],
+    ];
+    for(const [place,id,...terms] of pickups){
+      const p=await open(1280,800);
+      await p.addInitScript(({data,place,id})=>{
+        const state=data.state;
+        state.location=place;
+        if(place==='stadium'){
+          state.minute=305;
+          state.settings.mode='heavy';
+        }
+        state.phase='pickup';
+        state.ride={...state.ride,id,from:place,to:'central',patience:100,deadline:null,trip:null};
+        localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
+      },{data:originalEast,place,id});
+      await p.reload({waitUntil:'networkidle'});
+      for(const [i,l] of ['en','pl','ru'].entries()){
+        await p.locator(`[data-lang="${l}"]`).click();
+        assert((await p.locator('.story blockquote').textContent()).includes(terms[i]));
+      }
+      await p.locator('[data-lang="en"]').click();
+      if(place==='praga')await snap(p,'wilenski-pickup');
+      if(place==='stadium')await snap(p,'rainy-evening');
+      const before=(await saved(p)).state;
+      await command(p,'loop');
+      const after=(await saved(p)).state;
+      assert(after.minute>before.minute&&after.ledger.unpaid>before.ledger.unpaid);
+      assert.equal(after.phase,'route');
+      await p.close();
+    }
     assert.deepEqual(errors,[]);
-    console.log(`Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
+    console.log(`Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

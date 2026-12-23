@@ -1,3 +1,4 @@
+import type { Place } from './roads';
 import type { Action,Phase,State } from './engine';
 import type { Weather } from './weather';
 import type { Issue } from './passengers';
@@ -52,6 +53,9 @@ const words={
   map:['Open route map','Otwórz mapę trasy','Открыть карту маршрута'],mapNote:['Illustrative road graph · fictional traffic','Uproszczony schemat dróg · fikcyjny ruch','Условная схема дорог · вымышленный трафик'],
   nav:['Navigation','Nawigacja','Навигация'],position:['Current location','Obecne miejsce','Текущее положение'],
   offer:['Ride offer','Oferta kursu','Новый заказ'],pickup:['Pickup','Odbiór','Посадка'],route:['Choose a route','Wybierz trasę','Выберите маршрут'],voicePhase:['From the back seat','Z tylnego siedzenia','С заднего сиденья'],receipt:['Ride receipt','Rachunek za kurs','Итог поездки'],ready:['Between rides','Między kursami','Между поездками'],
+  mapLegendRoad:['Road bridges','Mosty drogowe','Автомобильные мосты'],
+  mapLegendTransit:['Rail, tram and foot crossings','Przeprawy kolejowe, tramwajowe i piesze','Железнодорожные, трамвайные и пешеходные переправы'],
+  mapLegendAccess:['Restricted approaches','Dojazd z ograniczeniami','Подъезд с ограничениями'],
   eta:['Estimated travel','Szacowany dojazd','Примерное время в пути'],fare:['Quoted fare','Wycena kursu','Цена поездки'],unpaid:['Unpaid kilometres','Kilometry bez pasażera','Километры без пассажира'],paid:['Paid kilometres','Kilometry płatne','Оплаченные километры'],tip:['Tip','Napiwek','Чаевые'],minutes:['min','min','мин'],hours:['h','godz.','ч'],
   madeDeadline:['Arrived in time','Na czas','Успели вовремя'],
   missedDeadline:['The deadline passed during the ride','Termin minął w trakcie kursu','Время вышло по дороге'],
@@ -75,7 +79,7 @@ const words={
   tram:['A stalled tram is slowing Marszałkowska.','Awaria tramwaju spowalnia ruch na Marszałkowskiej.','Сломавшийся трамвай замедляет движение на Marszałkowska.'],
   train:['A delayed train has arrived at Central Station.','Na Centralny wjechał opóźniony pociąg.','На Центральный прибыл задержанный поезд.'],
   concert:['The concert at PGE Narodowy has just ended.','Właśnie skończył się koncert na PGE Narodowym.','На PGE Narodowy только что закончился концерт.'],
-  closure:['A temporary closure blocks the Tamka connection.','Tymczasowe zamknięcie odcina przejazd Tamką.','Временное перекрытие закрывает проезд по Tamka.'],
+  closure:['A temporary closure blocks the Książęca approach.','Tymczasowo zamknięty jest dojazd ulicą Książęcą.','Временно закрыт подъезд по улице Książęca.'],
   airport:['The airport pickup lane is crowded.','Pod terminalem tłoczno na pasie odbioru.','У терминала загружена полоса посадки.'],
   report:['End of shift','Koniec zmiany','Конец смены'],receiptTitle:['Your night on the meter','Noc na taksometrze','Ночь на счётчике'],
   completed:['Completed rides','Ukończone kursy','Завершённые поездки'],cancels:['Cancelled rides','Anulowane kursy','Отменённые поездки'],
@@ -152,7 +156,12 @@ const issues:Record<Issue,Triplet>={
   event:['Everyone seems to have ordered a car at the same time. I’ll head to the marked pickup.','Chyba wszyscy zamówili auto naraz. Pójdę do oznaczonego punktu.','Кажется, все вызвали машину одновременно. Пойду к обозначенному месту посадки.'],
   none:['I’m at the curb. Thanks for coming.','Czekam przy krawężniku. Dzięki za podjazd.','Я у тротуара. Спасибо, что подъехали.'],
 };
-export const pickupLine=(lang:Language,issue:Issue)=>local(lang,issues[issue]);
+const eastPickups:Partial<Record<Place,Triplet>>={
+  praga:['I came out on the cathedral side. My pin’s by the gallery. I’ll use the crossing on Targowa.','Wyszedłem od strony cerkwi, a pinezkę mam przy galerii. Przejdę pasami przez Targową.','Я вышел со стороны собора, а точку поставил у торгового центра. Перейду Targowa по зебре.'],
+  koneser:['The pin is in the courtyard. I can walk out to Białostocka if we meet by the car park entrance.','Pinezka jest na dziedzińcu. Mogę wyjść na Białostocką, spotkajmy się przy wjeździe na parking.','Точка стоит во дворе. Могу выйти на Białostocka, встретимся у въезда на парковку.'],
+  stadium:['The concert’s out. The crowd is heading to Rondo Waszyngtona. I’ll walk to the pickup on al. Zieleniecka.','Koncert się skończył. Wszyscy idą na rondo Waszyngtona. Podejdę do punktu odbioru przy alei Zielenieckiej.','Концерт закончился. Толпа идёт к рондо Waszyngtona. Я подойду к месту посадки на аллее Zieleniecka.'],
+};
+export const pickupLine=(lang:Language,issue:Issue,from?:Place)=>local(lang,(from&&eastPickups[from])||issues[issue]);
 const voices:Triplet[]=[
   ['If we take Żwirki i Wigury, I can still make bag drop. My calendar is having a very different evening from me.', 'Przez Żwirki i Wigury zdążę jeszcze nadać bagaż. Kalendarz najwyraźniej ma dziś inne plany niż ja.','Через Żwirki i Wigury я ещё успею сдать багаж. У моего календаря явно другие планы на вечер.'],
   ['Is Nowy Świat the street with the little lights? I walked out of the station three times and into it twice.','Nowy Świat to ta ulica z lampkami? Z dworca wyszedłem trzy razy, a wszedłem dwa.','Nowy Świat — это улица с огоньками? Я трижды вышел с вокзала и дважды в него вернулся.'],
@@ -181,7 +190,12 @@ const motives:Triplet[]=[
   ['A train to catch and unfamiliar exits','Pociąg do złapania i nieznane wyjścia','Поезд скоро, а выходы незнакомы'],
   ['Travelling north after most of the city clocks off','Powrót na północ po zakończeniu większości zmian','Поздняя поездка на север города'],
 ];
-export const voiceLine=(lang:Language,id:number)=>local(lang,voices[id]!);
+const eastVoices:Partial<Record<number,Triplet>>={
+  2:['Could we take Most Śląsko-Dąbrowski? Al. Solidarności used to get me straight to Targowa.','Może mostem Śląsko-Dąbrowskim? Aleją Solidarności dojeżdżałam prosto na Targową.','Может, через мост Śląsko-Dąbrowski? Раньше по аллее Solidarności я доезжала прямо до Targowa.'],
+  5:['Could we take Most Świętokrzyski? Everyone from the concert seems to be heading for Rondo Waszyngtona.','Może pojedziemy mostem Świętokrzyskim? Chyba wszyscy po koncercie jadą na rondo Waszyngtona.','Может, по мосту Świętokrzyski? Похоже, все после концерта едут к рондо Waszyngtona.'],
+  11:['Out of Ząbkowska and up Modlińska, right? The lights on Jagiellońska are kinder when the trams thin out.','Z Ząbkowskiej na Modlińską, prawda? Na Jagiellońskiej światła są łaskawsze, kiedy tramwaje jeżdżą rzadziej.','С Ząbkowska на Modlińska, да? На Jagiellońska проще поймать зелёную волну, когда трамваи ходят реже.'],
+};
+export const voiceLine=(lang:Language,id:number,original=false)=>local(lang,(!original&&eastVoices[id])||voices[id]!);
 export const motivation=(lang:Language,id:number)=>local(lang,motives[id]!);
 
 export function shiftSummary(lang:Language,s:State) {
