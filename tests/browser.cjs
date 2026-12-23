@@ -1,0 +1,172 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { chromium } = require('playwright');
+const site=process.env.PLAY_URL || 'http://127.0.0.1:4173/advent-of-slop-14-backseat-driver/';
+const capture=process.env.CAPTURE==='1';
+const saved=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('five-stars-warsaw-v1')));
+const sector=page=>page.locator('#decision-panel').getAttribute('data-phase');
+const paint=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+const command=(page,name)=>page.locator(`[data-action="${name}"]`).click();
+
+async function main(){
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
+  const errors=[];
+  if(capture)await fs.mkdir('qa-output',{recursive:true});
+  async function open(w,h,mobile=false,reduce=true,mock=false){
+    const p=await browser.newPage({viewport:{width:w,height:h},isMobile:mobile,hasTouch:mobile,reducedMotion:reduce?'reduce':'no-preference',acceptDownloads:true});
+    p.setDefaultTimeout(7500);
+    if(mock)await p.addInitScript(()=>{
+      window.SpeechRecognition=class {
+        static available(options){window.speechPackOptions=options;return Promise.resolve('available');}
+        processLocally=false;
+        start(){window.testRecognition=this;}
+        stop(){}
+      };
+      window.speak=(text)=>window.testRecognition.onresult({resultIndex:0,results:[[{transcript:text}]]});
+    });
+    p.on('pageerror',error=>errors.push(error.message));
+    p.on('response',resp=>{if(resp.url().startsWith(site)&&resp.status()>=400)errors.push(`${resp.status()} ${resp.url()}`);});
+    await p.goto(site,{waitUntil:'networkidle'});
+    await p.getByRole('heading',{level:1}).first().waitFor();
+    await p.locator('#cockpit[data-rendered]').waitFor();
+    await paint(p);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    return p;
+  }
+  async function snap(p,name,fullPage=false){
+    if(capture){
+      if(await p.locator('#cockpit').count())await p.locator('#cockpit[data-rendered]').waitFor();
+      await paint(p);await p.screenshot({path:`qa-output/${name}.jpg`,quality:84,fullPage});}
+  }
+  async function start(p,mode='rain'){
+    await p.locator('#weather-select').selectOption(mode);
+    await p.locator('#start').click();
+    assert.equal(await sector(p),'offer');
+  }
+
+  try{
+    const desktop=await open(1440,900);
+    await snap(desktop,'desktop');
+    await start(desktop,'heavy');
+    await desktop.waitForTimeout(330);
+    await snap(desktop,'rainy-cockpit');
+    assert.match(await desktop.locator('.ride-facts').textContent(),/PLN/);
+    await desktop.locator('#open-map').click();
+    await desktop.getByRole('dialog').getByRole('heading',{name:'Navigation'}).waitFor();
+    await desktop.keyboard.press('Escape');
+    await desktop.locator('#wiper-select').selectOption('fastWipe');
+    await desktop.locator('#sound').click();
+    assert.equal(await desktop.locator('#sound').getAttribute('aria-pressed'),'true');
+    await desktop.locator('#sound').click();
+    await desktop.locator('#pause').click();
+    assert.equal(await desktop.locator('#paused-resume').count(),1);
+    assert.equal((await saved(desktop)).state.minute,0);
+    await desktop.locator('#paused-resume').click();
+    await command(desktop,'accept');
+    assert.equal(await sector(desktop),'pickup');
+    await command(desktop,'meet');
+    assert.equal(await sector(desktop),'route');
+    await command(desktop,'fast');
+    assert.equal(await sector(desktop),'voice');
+    await desktop.waitForTimeout(350);
+    await snap(desktop,'passenger');
+    if(capture){
+      await desktop.setViewportSize({width:1200,height:630});
+      const style=await desktop.addStyleTag({content:'advent-badge{visibility:hidden}footer{display:none}.masthead{min-height:50px;padding-top:5px}.scene{height:395px}.drive-tools{display:none}.decision-grid{padding-top:12px}.shift-panel{padding-bottom:0}.story h2{font-size:1.55rem}.decision{min-height:38px;padding-block:.3rem}.speaker{bottom:59px}'});
+      await desktop.evaluate(()=>scrollTo(0,0));await desktop.waitForTimeout(320);
+      await desktop.screenshot({path:'qa-output/preview.png'});
+      await style.evaluate(el=>el.remove());
+      await desktop.setViewportSize({width:1440,height:900});
+    }
+    const before=(await saved(desktop)).state;
+    for(const l of ['pl','ru','en']){
+      await desktop.locator(`[data-lang="${l}"]`).click();
+      assert.equal(await desktop.locator('html').getAttribute('lang'),l);
+      assert.deepEqual((await saved(desktop)).state,before);
+    }
+    assert.match(await desktop.locator('.speaker blockquote').textContent(),/Żwirki i Wigury/);
+    await desktop.reload({waitUntil:'networkidle'});
+    assert.equal(await sector(desktop),'voice');
+    assert.deepEqual((await saved(desktop)).state,before);
+    assert.equal(await desktop.locator('#wiper-select').inputValue(),'fastWipe');
+    await command(desktop,'follow');
+    assert.equal(await sector(desktop),'receipt');
+    await command(desktop,'next');
+    let cycles=0;
+    while(!(await desktop.locator('#shift-report').count())&&cycles++<180){
+      const phase=await sector(desktop);
+      const opts={offer:'accept',pickup:'meet',route:'fast',voice:'explain',receipt:'next',dispatch:'wait'};
+      const requested=opts[phase];
+      const available=desktop.locator(`[data-action="${requested}"]`);
+      if(await available.count())await available.click();
+      else if(phase==='dispatch')await command(desktop,'tea');
+      else await desktop.locator('[data-action]').first().click();
+    }
+    assert(cycles<180);
+    const final=(await saved(desktop)).state;
+    assert.equal(final.phase,'end');assert.equal(final.minute,540);
+    assert(final.finished.length>=7&&final.ledger.unpaid>0&&final.ledger.paid>0);
+    await snap(desktop,'end-of-shift',true);
+    await desktop.locator('#compare-mode').selectOption('snow');
+    await desktop.locator('#compare').click();
+    await desktop.locator('#comparison-result table').waitFor();
+    assert.equal(await desktop.locator('#comparison-result tbody tr').count(),9);
+    const hourly=await desktop.locator('#comparison-result tbody tr').nth(2).locator('td').allTextContents();
+    assert.notEqual(hourly[0],hourly[1]);
+    if(capture)await desktop.locator('#weather-comparison').screenshot({path:'qa-output/weather-comparison.jpg',quality:87});
+    for(const l of ['en','pl','ru']){
+      await desktop.locator(`[data-lang="${l}"]`).click();
+      const wait=desktop.waitForEvent('download');await desktop.locator('#save-report').click();
+      const downloaded=await wait;
+      assert(downloaded.suggestedFilename().endsWith('.png'));
+      const bytes=await fs.readFile(await downloaded.path());
+      assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+      assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[1440,1050]);
+      if(capture&&l==='en')await downloaded.saveAs('qa-output/shift-report.png');
+    }
+    await desktop.locator('#compare-mode').selectOption('clear');
+    await desktop.locator('#replay').click();
+    const restarted=await saved(desktop);
+    assert.equal(restarted.state.settings.seed,final.settings.seed);
+    assert.equal(restarted.state.settings.mode,'clear');
+    assert.deepEqual(restarted.original,final);
+
+    const modes=['clear','rain','heavy','snow','dynamic'];
+    const sizes=[[1280,800,false],[768,1024,false],[390,844,true],[375,667,true],[1280,800,false]];
+    for(let i=0;i<modes.length;i++){
+      const [x,y,touch]=sizes[i];
+      const p=await open(x,y,touch);
+      if(i===2){await p.locator('[data-lang="pl"]').tap();await snap(p,'mobile');}
+      if(i===3)await p.locator('[data-lang="ru"]').tap();
+      await start(p,modes[i]);
+      assert.equal((await saved(p)).state.settings.mode,modes[i]);
+      await command(p,'accept');await command(p,'meet');await command(p,'fast');
+      assert.equal(await sector(p),'voice');
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const speaker=p.locator('.speaker blockquote');
+      assert(await speaker.evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+      await p.close();
+    }
+
+    const voices=await open(1280,800,false,true,true);
+    await voices.locator('#voice-button').click();await voices.locator('#voice-toggle').click();
+    await voices.waitForFunction(()=>window.testRecognition?.processLocally===true);
+    assert.deepEqual(await voices.evaluate(()=>window.speechPackOptions),{langs:['en-US'],processLocally:true,quality:'command'});
+    await voices.evaluate(()=>window.speak('close'));
+    await voices.evaluate(()=>window.speak('heavy rain'));
+    assert.equal(await voices.locator('#weather-select').inputValue(),'heavy');
+    await voices.evaluate(()=>window.speak('one'));
+    assert.equal(await sector(voices),'offer');
+    await voices.evaluate(()=>window.speak('one'));
+    assert.equal(await sector(voices),'pickup');
+
+    const animation=await open(1280,800,false,false);
+    await start(animation,'heavy');
+    const beforeCanvas=await animation.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp'));
+    await animation.waitForTimeout(420);
+    assert.notEqual(await animation.locator('#cockpit').evaluate(c=>c.toDataURL('image/webp')),beforeCanvas);
+    assert.deepEqual(errors,[]);
+    console.log(`Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
+  }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
