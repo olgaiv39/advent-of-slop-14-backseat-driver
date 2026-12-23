@@ -221,7 +221,8 @@ export function travelLegs(path:readonly Place[]) {
     const from=ids[i]!;
     const edge=edgeBetween(from,to);
     // Keep a river crossing visible even on a long dispatch drive.
-    const weight=Math.max(edge?.deck?2.45:.5,edge?.km??1);
+    const arrival=from==='targowa'&&to==='praga';
+    const weight=Math.max(edge?.deck?2.45:arrival?1.8:.5,edge?.km??1);
     return {from,to,deck:edge?.deck,weight};
   });
 }
