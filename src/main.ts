@@ -4,13 +4,13 @@ import type { Action,Settings,State,Journey } from './engine';
 import { profiles,vehicles } from './economy';
 import type { Economy,Vehicle } from './economy';
 import { passengers } from './passengers';
-import { places,hubs,route } from './roads';
+import { places,startingAreas,route } from './roads';
 import type { Place } from './roads';
 import { factors,weatherModes } from './weather';
 import type { Factor,Weather,WeatherMode } from './weather';
 import { actionName,clock,languages,money,motivation,num,phaseName,pickupLine,t,voiceLine,weatherName } from './i18n';
 import type { Language,Word } from './i18n';
-import { Cockpit, personPath, wiperModes } from './cockpit';
+import { Cockpit, driveDuration, personPath, wiperModes } from './cockpit';
 import type { Wipers } from './cockpit';
 import { load,save } from './persistence';
 import { renderMap } from './map';
@@ -102,8 +102,8 @@ function render(journey:Journey|null=null){
     const weather=sh?conditions(sh).weather:config.mode==='dynamic'?'rain':config.mode;
     view.reduced=reduced||compactMotion.matches;view.low=reduced;view.paused=paused;
     view.wipers=wipers;
-    view.update(sh,config.start,weather,forecast,Boolean(sh&&sh.ride&&(sh.phase==='route'||sh.phase==='voice')));
     if(journey)view.drive(journey);
+    view.update(sh,config.start,weather,forecast,Boolean(sh&&sh.ride&&(sh.phase==='route'||sh.phase==='voice')));
     if(sh)bindSession(sh);else bindSetup();
   }
   if(end)view.attach(null,null);
@@ -131,7 +131,7 @@ function cockpitMarkup(s:State|null){
     <canvas id="cockpit" class="windscreen" aria-hidden="true"></canvas>
     <div class="scene-edge" aria-hidden="true"></div>
     ${s?`
-    <div class="scene-locator"><span class="eyebrow">${w('clock')} · ${weatherName(lang,weather)}</span><strong id="clock">${clock(s.minute)}</strong><small>${locale.name}</small></div>
+    <div class="scene-locator"><span class="eyebrow">${w('clock')} · ${weatherName(lang,weather)}</span><strong id="clock">${clock(s.minute)}</strong><small id="location-name">${locale.name}</small></div>
     <button class="phone" id="open-map" type="button" aria-label="${w('map')}">
       <span class="phone-head">${icon('route')} <span>${w('nav')}</span><i></i></span>
       <canvas id="phone-map" width="220" height="100" aria-hidden="true"></canvas>
@@ -142,7 +142,7 @@ function cockpitMarkup(s:State|null){
       <span>${w('stress')} <b>${Math.round(s.stress)}%</b></span>
       <span>${w('rating')} <b>${s.finished.length?num(lang,totals(s).rating,2):'—'}</b></span>
     </div>
-    ${s.phase==='voice'&&r?`<div class="speaker"><img src="${personPath(r.id)}" alt=""><div><span class="eyebrow">${w('voicePhase')} · ${passengers[r.id]!.name}</span><blockquote>“${voiceLine(lang,r.id)}”</blockquote></div></div>`:''}
+    ${s.phase==='voice'&&r?`<div class="speaker"><img src="${personPath(r.id)}" alt=""><div><span class="eyebrow">${w('voicePhase')} · ${passengers[r.id]!.name}</span><blockquote>“${voiceLine(lang,r.id,s.settings.itinerary==='original')}”</blockquote></div></div>`:''}
     ${paused?`<div class="pause-overlay"><p>${w('paused')}</p><button id="paused-resume" class="primary" type="button">${w('resume')}</button></div>`:''}
     `: `<div class="opening-copy">
       <span class="eyebrow">WARSZAWA · 17:00–02:00</span>
@@ -171,7 +171,7 @@ function setupMarkup(){
       <button class="primary" type="button" id="start" data-voice="1">${numberMark(1)}${w('start')} ${icon('arrow')}</button></div>
     <div class="settings-grid">
       <label>${w('weather')}<select id="weather-select">${options(weatherModes,config.mode,id=>weatherName(lang,id))}</select></label>
-      <label>${w('district')}<select id="start-select">${options(hubs,config.start,id=>places[id].name)}</select></label>
+      <label>${w('district')}<select id="start-select">${options(startingAreas,config.start,id=>places[id].name)}</select></label>
       <label>${w('vehicle')}<select id="vehicle-select">${options(vehicles,config.vehicle,id=>w(id))}</select></label>
     </div>
     ${assumptionMarkup()}
@@ -205,7 +205,7 @@ function sessionMarkup(s:State){
       ${places[r.to].demand<.60?`<p class="important">${w('lowDemand')}</p>`:''}`;
   } else if(r&&p&&phase==='pickup'){
     content=`<div class="rider"><img src="${personPath(r.id)}" alt=""><div><h2>${p.name}</h2><p>${motivation(lang,r.id)}</p></div></div>
-      <blockquote>“${pickupLine(lang,p.issue)}”</blockquote><p class="small-note">${w('pickupInfo')}</p>`;
+      <blockquote>“${pickupLine(lang,p.issue,s.settings.itinerary==='original'?undefined:r.from)}”</blockquote><p class="small-note">${w('pickupInfo')}</p>`;
   } else if(r&&p&&phase==='route'){
     const fast=planned(s,'time'),short=planned(s,'distance');
     content=`<h2>${places[r.to].name}</h2><p>${p.name} · ${motivation(lang,r.id)}</p>
@@ -280,7 +280,9 @@ function bindSetup(){
 function bindSession(s:State){
   app.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(button=>button.onclick=()=>choose(button.dataset.action as Action));
   by('open-map')!.onclick=()=>{
-    modal(w('nav'),`<canvas class="expanded-map" id="expanded-map" aria-label="${w('mapNote')}"></canvas><p class="small-note">${w('mapNote')}</p>`);
+    modal(w('nav'),`<canvas class="expanded-map" id="expanded-map" aria-label="${w('mapNote')}"></canvas>
+      <ul class="navigation-key"><li>${w('mapLegendRoad')}</li><li>${w('mapLegendTransit')}</li><li>${w('mapLegendAccess')}</li></ul>
+      <p class="small-note">${w('mapNote')}</p>`);
     renderMap(by<HTMLCanvasElement>('expanded-map')!,s.location,visibleRoute(s),s.journeys,1,true);
   };
   by<HTMLSelectElement>('wiper-select')!.onchange=event=>{
@@ -316,10 +318,11 @@ function choose(action:Action,allowEnd=false){
   if(old===next)return;
   state=next;
   const journey=next.journeys.length>old.journeys.length?next.journeys.at(-1)!:null;
-  const animate=Boolean(journey&&!reduced&&!compactMotion.matches);
-  movingUntil=animate?performance.now()+2630:0;
+  const animationTime=journey&&!reduced&&!compactMotion.matches?driveDuration(journey):0;
+  const animate=animationTime>0;
+  movingUntil=animate?performance.now()+animationTime:0;
   render(journey);
-  if(animate){sound.cue();motionTimer=setTimeout(unlock,2650);}
+  if(animate){sound.cue();motionTimer=setTimeout(unlock,animationTime+20);}
   else if(old.phase==='pickup'||next.phase==='receipt')sound.cue(true);
   sound.mix(['rain','heavy'].includes(conditions(next).weather),animate);
   if(next.phase==='end')window.scrollTo(0,0);

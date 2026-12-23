@@ -1,5 +1,5 @@
-import { places } from './roads';
-import type { Art,Place } from './roads';
+import { edgeBetween, journeyPosition, places, travelLegs } from './roads';
+import type { Art,Place,TravelLeg } from './roads';
 import type { State,Journey } from './engine';
 import { weatherAt } from './weather';
 import type { Weather } from './weather';
@@ -7,10 +7,24 @@ import { renderMap } from './map';
 
 export const wiperModes=['off','intermittent','normal','fastWipe'] as const;
 export type Wipers=typeof wiperModes[number];
-export type Look={weather:Weather;blend:number;minute:number;pickup:boolean;actor:number|null;scene:Art};
+export type Look={weather:Weather;blend:number;minute:number;pickup:boolean;actor:number|null;scene:Art;caption:string};
 export const artPath=(art:Art|'cockpit')=>'./art/'+art+'.webp';
+export const driveDuration=(journey:Journey)=>Math.min(6500,3100+610*(journey.nodes.length-1));
 export const personPath=(id:number)=>'./people/'+id+'.webp';
 const imgs=new Map<string,HTMLImageElement>();
+const streets=new Map<Art,HTMLImageElement>();
+function street(art:Art){
+  let target=streets.get(art);
+  if(target)streets.delete(art);
+  else {
+    target=new Image();
+    target.decoding='async';
+    target.src=artPath(art);
+  }
+  streets.set(art,target);
+  if(streets.size>8)streets.delete(streets.keys().next().value!);
+  return target;
+}
 const image=(url:string)=>{
   let target=imgs.get(url);
   if(!target){target=new Image();target.decoding='async';target.src=url;imgs.set(url,target);}
@@ -18,6 +32,16 @@ const image=(url:string)=>{
 };
 const lerp=(a:number,b:number,n:number)=>a+(b-a)*n;
 const fraction=(n:number)=>n-Math.floor(n);
+// Road centre and horizon in the original plates. Traffic shares the same vanishing point.
+const sceneLines:Partial<Record<Art,readonly [number,number]>>={
+  wilenski:[.52,.79],targowa:[.54,.76],zabkowska:[.73,.69],koneser:[.12,.66],
+  saska:[.55,.72],wiatraczna:[.65,.78],stadium:[.18,.72],
+  central:[.38,.73],onz:[.73,.80],bankowy:[.52,.77],ochota:[.31,.72],
+  'wola-west':[.59,.70],wisla:[.56,.80],mokotow:[.52,.73],bialo:[.53,.70],
+  'bridge-pon':[.53,.71],'bridge-low':[.52,.69],'bridge-wz':[.53,.65],
+  'bridge-gd':[.53,.69],'bridge-siek':[.55,.71],
+};
+
 type Drop={x:number;y:number;size:number;flow:number;life:number};
 const droplet=():Drop=>({x:Math.random(),y:Math.random()*.69,size:Math.random()**2*.005+.0009,flow:Math.random(),life:.35+Math.random()*.65});
 
@@ -39,23 +63,26 @@ export class Cockpit {
   wipers:Wipers='intermittent';
   present=false;
   private now=2.1;
-  private last=0;
   private nextPaint=0;
+  private lastPaint=0;
+  private legs:TravelLeg[]=[];
   private sweep=-1;
   private wetness=.65;
   private drops=Array.from({length:190},droplet);
   private level=1;
   private mapTimer=0;
+  private locator:HTMLElement|null=null;
   private readonly car=image(artPath('cockpit'));
-  private lastArt:Art='central';
+  private lastArt:Art|null=null;
   private fade=1;
-  private art:Art='central';
+  private art:Art|null=null;
 
-  constructor(){image(artPath('central'));requestAnimationFrame(this.tick);}
+  constructor(){requestAnimationFrame(this.tick);}
 
   attach(canvas:HTMLCanvasElement|null,phone:HTMLCanvasElement|null){
     this.frame?.disconnect();
     this.canvas=canvas;this.phone=phone;
+    this.locator=canvas?.parentElement?.querySelector('#location-name')??null;
     this.ctx=canvas?.getContext('2d',{alpha:false})??null;
     if(!canvas)return;
     this.frame=new ResizeObserver(()=>this.resize());
@@ -67,12 +94,17 @@ export class Cockpit {
   update(state:State|null,start:Place,weather:Weather,route:Place[],present:boolean){
     this.state=state;this.initial=start;this.mode=weather;this.route=route;this.present=present;
     this.mapTimer=0;
-    for(const p of route)image(artPath(places[p].art));
-    image(artPath(places[state?.location??start].art));
+    if(!this.animation){
+      const current=places[state?.location??start].art;
+      street(current);
+      const next=travelLegs(route)[0];
+      if(next)street(next.deck??places[next.to].art);
+    }
   }
 
   drive(journey:Journey|null){
     this.animation=this.reduced?null:journey;
+    this.legs=this.animation?travelLegs(this.animation.nodes):[];
     this.progress=this.animation?0:1;
     this.mapTimer=0;
   }
@@ -89,29 +121,47 @@ export class Cockpit {
 
   private look():Look{
     const s=this.state;const moving=this.progress<1?this.animation:null;
-    const index=moving?Math.min(moving.nodes.length-1,Math.floor(this.progress*moving.nodes.length)):0;
-    const place=moving?moving.nodes[index]!:s?.location??this.initial;
+    const position=moving?journeyPosition(this.legs,this.progress):null;
+    const place=position?(position.fraction<.70?position.from:position.to):s?.location??this.initial;
+    let scene:Art=places[place].art;
+    let caption=places[place].name as string;
+    if(position){
+      const {deck,fraction,to,index}=position;
+      if(deck&&fraction>=.08&&fraction<.84){
+        scene=deck;
+        caption=edgeBetween(position.from,position.to)?.street.split(' · ')[0]??caption;
+      }
+      const following=this.legs[index+1];
+      const next=deck&&fraction<.08?deck:fraction<.84?places[to].art:following?.deck??(following?places[following.to].art:scene);
+      if(next!==scene)street(next);
+    }
     const time=s?Math.max(0,s.minute-(moving?moving.minutes*(1-this.progress):0)):185;
     const weather=s?weatherAt(s.settings.mode,s.settings.seed,time,s.settings.weatherTuning):{weather:this.mode,blend:1};
     return {weather:weather.weather,blend:weather.blend,minute:time,pickup:s?.phase==='pickup',
-      actor:this.present?s?.ride?.id??null:null,scene:places[place].art};
+      actor:this.present?s?.ride?.id??null:null,scene,caption};
   }
 
   private tick=(stamp:number)=>{
-    const dt=Math.max(0,Math.min(.10,(stamp-(this.last||stamp))/1000));this.last=stamp;
     if(this.ctx&&this.w&&this.h&&!document.hidden&&stamp>=this.nextPaint){
       const started=performance.now();
       if(!this.paused&&!this.reduced)this.now+=Math.min(.11,(stamp-(this.nextPaint-(this.low?58:33)))/1000);
-      if(!this.paused&&this.animation)this.progress=Math.min(1,this.progress+(this.low?.058:.033)/2.75);
+      const elapsed=this.lastPaint?stamp-this.lastPaint:0;
+      this.lastPaint=stamp;
+      if(!this.paused&&this.animation)this.progress=Math.min(1,this.progress+elapsed/driveDuration(this.animation));
       if(this.progress>=1)this.animation=null;
-      this.paint(this.ctx,this.w,this.h,this.look(),this.dpr,Math.max(dt,.026));
-      if(this.canvas&&this.car.naturalWidth&&imgs.get(artPath(this.art))?.naturalWidth)this.canvas.dataset.rendered='true';
+      const look=this.look();
+      this.paint(this.ctx,this.w,this.h,look,this.dpr,Math.min(.18,Math.max(.026,elapsed/1000)));
+      if(this.locator&&this.art===look.scene&&this.locator.textContent!==look.caption)this.locator.textContent=look.caption;
+      if(this.canvas&&this.car.naturalWidth&&this.art){
+        this.canvas.dataset.rendered='true';
+        if(this.fade>=.95)this.canvas.dataset.scene=this.art;
+      }
       if(this.phone&&stamp>=this.mapTimer){
         renderMap(this.phone,this.state?.location??this.initial,this.animation?.nodes??this.route,[],this.progress,false);
         this.mapTimer=stamp+(this.animation?66:440);
       }
-      const elapsed=performance.now()-started;
-      this.level=Math.max(.43,Math.min(1,this.level+(elapsed>13?-.035:.007)));
+      const paintCost=performance.now()-started;
+      this.level=Math.max(.43,Math.min(1,this.level+(paintCost>13?-.035:.007)));
       this.nextPaint=stamp+(this.reduced?160:this.low?58:33);
     }
     requestAnimationFrame(this.tick);
@@ -121,6 +171,7 @@ export class Cockpit {
     c.setTransform(pixel,0,0,pixel,0,0);
     c.fillStyle='#0c131d';c.fillRect(0,0,w,h);
     const width=Math.max(w,h*1.57),offset=(w-width)*.40;
+    const sceneWidth=Math.min(width,w*1.60),sceneOffset=(w-sceneWidth)*.50;
     const moving=this.progress<1?this.animation:null;
     const speed=moving?Math.sin(Math.PI*this.progress)*.82:0;
     const dry=look.weather==='clear';
@@ -128,33 +179,36 @@ export class Cockpit {
     const rain=look.weather==='heavy'||look.weather==='rain';
     const fog=look.weather==='fog'?look.blend:look.weather==='heavy'?.27:look.weather==='snow'?.43:.0;
     const night=Math.min(.48,Math.max(0,(look.minute-65)/700));
-    if(look.scene!==this.art){
+    if(look.scene!==this.art&&street(look.scene).naturalWidth){
       this.lastArt=this.art;this.art=look.scene;this.fade=0;
     }
     this.fade=this.reduced?1:Math.min(1,this.fade+dt*2.7);
     this.wetness=lerp(this.wetness,dry?0:look.weather==='snow'?.29:.68+precipitation*.30,this.reduced?1:.035);
-    const cover=(art:Art,alpha:number)=>{
-      const texture=image(artPath(art));
+    const cover=(art:Art|null,alpha:number)=>{
+      if(!art)return;
+      const texture=street(art);
       if(!texture.naturalWidth)return;
       const expand=speed*.033;
-      const shift=this.reduced?0:Math.sin(this.now*.52)*width*.005*speed;
-      const central=art==='central';
+      const shift=this.reduced?0:Math.sin(this.now*.52)*sceneWidth*.005*speed;
+      const skyline=sceneLines[art]?.[1];
+      const height=skyline ? .553/skyline:art==='palace'?.827:.795;
       c.globalAlpha=alpha;
-      c.drawImage(texture,offset-width*expand+shift,-h*expand*.5,width*(1+expand*2),h*(central?.827:.795)*(1+expand));
+      c.drawImage(texture,sceneOffset-sceneWidth*expand+shift,-h*expand*.5,sceneWidth*(1+expand*2),h*height*(1+expand));
       c.globalAlpha=1;
     };
     if(this.fade<1)cover(this.lastArt,1);
     cover(this.art,this.fade);
     c.fillStyle=`rgba(5,11,25,${night})`;c.fillRect(0,0,w,h*.68);
     c.save();c.beginPath();c.rect(0,0,w,h*.674);c.clip();
-    const horizon=h*(this.art==='central'?.535:.558);
-    const center=offset+width*.528;
+    const horizon=h*(this.art==='palace'?.535:.553);
+    const center=sceneOffset+sceneWidth*(this.art?sceneLines[this.art]?.[0]??.528:.528);
     if(dry){
       const roadMatte=c.createLinearGradient(0,horizon,0,h*.68);
       roadMatte.addColorStop(0,'#1c202700');roadMatte.addColorStop(1,'#20222963');
       c.fillStyle=roadMatte;c.fillRect(0,horizon,w,h*.68-horizon);
     }
-    this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup);
+    const neighborhood=this.art==='saska'||this.art==='zabkowska'||this.art==='koneser';
+    this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup,neighborhood);
     if(look.weather==='snow')this.drawSnow(c,w,h,horizon,precipitation);
     if(fog>.01){
       const distanceFog=c.createLinearGradient(0,h*.22,0,h*.68);
@@ -179,8 +233,8 @@ export class Cockpit {
     }
   }
 
-  private drawTraffic(c:CanvasRenderingContext2D,w:number,h:number,horizon:number,center:number,speed:number,fog:number,pickup:boolean){
-    const count=Math.floor((this.low?8:13)*this.level);
+  private drawTraffic(c:CanvasRenderingContext2D,w:number,h:number,horizon:number,center:number,speed:number,fog:number,pickup:boolean,neighborhood:boolean){
+    const count=Math.floor((neighborhood?5:this.low?8:13)*this.level);
     for(let i=0;i<count;i++){
       const front=i%3===0;
       const z=1-fraction(i*.271+this.now*(front?.026:.012)*(1+speed*.28));

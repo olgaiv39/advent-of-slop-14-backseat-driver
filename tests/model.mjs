@@ -103,3 +103,92 @@ test('spoken numbers and commands resolve in all interface languages',()=>{
   assert.equal(voice.commandFor('быстрые дворники'),'wipers:fastWipe');
   assert.equal(voice.commandFor('totally unrelated sentence'),null);
 });
+
+test('all mapped stops remain reachable across the expanded network',()=>{
+  const stops=Object.keys(routes.places);
+  for(const minute of [0,119,120,190,309,509]){
+    for(const from of stops)for(const to of stops){
+      const trip=routes.route(from,to,minute,['closure','concert']);
+      assert.equal(trip.nodes[0],from);
+      assert.equal(trip.nodes.at(-1),to);
+      assert(trip.nodes.slice(1).every((n,i)=>routes.canDrive(routes.edgeBetween(trip.nodes[i],n),trip.nodes[i],minute)));
+    }
+  }
+  for(const edge of routes.roads){
+    const from=routes.places[edge.a],to=routes.places[edge.b];
+    assert(edge.km>=Math.hypot((from.lon-to.lon)*68.2,(from.lat-to.lat)*111.2),edge.street);
+  }
+  assert.equal(new Set(routes.startingAreas.map(stop=>routes.places[stop].art)).size,routes.startingAreas.length);
+});
+test('river crossings, car access and the concert detour match the mapped roads',()=>{
+  const sideOfRiver=([lon,lat])=>{
+    const i=routes.river.findIndex(([,y])=>y<=lat);
+    const [a,y1]=routes.river[i-1],[b,y2]=routes.river[i];
+    return Math.sign(lon-(a+(b-a)*(lat-y1)/(y2-y1)));
+  };
+  const crossings=routes.roads.filter(e=>e.kind==='bridge');
+  assert.equal(crossings.length,6);
+  assert.equal(new Set(crossings.map(e=>e.deck)).size,6);
+  for(const road of routes.roads){
+    const coords=routes.edgeGeometry(road.a,road.b);
+    const banks=coords.flatMap(([lon,lat],i)=>{
+      if(!i)return [sideOfRiver([lon,lat])];
+      const [x,y]=coords[i-1];
+      return Array.from({length:10},(_,step)=>sideOfRiver([x+(lon-x)*(step+1)/10,y+(lat-y)*(step+1)/10]));
+    });
+    assert.equal(new Set(banks).size,road.kind==='bridge'?2:1,road.street);
+  }
+  const tunnel=routes.edgeBetween('bankowy','wzwest');
+  assert(!routes.canDrive(tunnel,'bankowy',119));
+  assert(routes.canDrive(tunnel,'bankowy',120));
+  const ramp=routes.edgeBetween('wisla','wzwest');
+  assert(routes.canDrive(ramp,'wisla',30));
+  assert(!routes.canDrive(ramp,'wzwest',300));
+  assert(!routes.edgeBetween('targowa','zabkowska'));
+  assert.equal(routes.otherCrossings.length,3);
+  const fastest=routes.route('stadium','konst',295,['concert']);
+  const shortest=routes.route('stadium','konst',295,['concert'],'distance');
+  assert(fastest.streets.includes('Most Świętokrzyski'));
+  assert(shortest.streets.includes('Most Poniatowskiego'));
+  assert(fastest.baseMinutes<shortest.baseMinutes&&fastest.km>shortest.km);
+  const via=routes.viaBridge('konst','targowa',75,[],'bridge-wz');
+  assert(via.streets.includes('Most Śląsko-Dąbrowski'));
+  assert(via.streets.some(x=>x.includes('Nowy Zjazd')));
+  assert.equal(routes.viaBridge('praga','central',70,[],'bridge-wz'),null);
+  const deck=routes.travelLegs(fastest.nodes).find(leg=>leg.deck);
+  assert.equal(deck.deck,'bridge');
+});
+test('east-bank requests reuse the existing dispatch slots and update the trip ledger',()=>{
+  let s=model.begin(config);
+  for(let i=0;i<200&&s.ride?.id!==11&&s.phase!=='end';i++){
+    const choices=model.actions(s);
+    let preferred={offer:'accept',pickup:'loop',route:'fast',voice:'explain',receipt:'next',dispatch:'wait'}[s.phase];
+    if(s.phase==='offer'&&s.ride.id===10)preferred='decline';
+    s=model.apply(s,choices.includes(preferred)?preferred:choices.includes('tea')?'tea':choices[0]);
+  }
+  assert.equal(s.ride.from,'zabkowska');
+  assert.equal(s.ride.to,'bialo');
+  const before=s.ledger;
+  for(const choice of ['accept','meet','fast','follow'])s=model.apply(s,choice);
+  assert.equal(s.location,'bialo');
+  assert.equal(s.finished.at(-1).destination,'bialo');
+  assert(s.ledger.paid>before.paid&&s.ledger.unpaid>before.unpaid);
+  assert.equal(economy.cents(s.ledger.gross-before.gross),s.finished.at(-1).gross);
+});
+test('legacy saves repair pending road geometry while retaining the original itinerary and ledger',()=>{
+  const legacy=model.begin({...config,start:'nowy'});
+  delete legacy.settings.itinerary;
+  legacy.ride.from='stadium';
+  legacy.ride.pickup={nodes:['nowy','stadium'],streets:['Most Poniatowskiego'],km:2.65,baseMinutes:8};
+  legacy.journeys=[{nodes:['wisla','praga','north'],paid:true,minutes:20}];
+  legacy.ledger.gross=85;
+  persistence.save({version:1,lang:'ru',state:legacy,original:null,config,reduced:true,wipers:'normal',paused:false});
+  const restored=persistence.load().state;
+  assert.equal(restored.settings.itinerary,'original');
+  assert.equal(restored.ride.quoted,legacy.ride.quoted);
+  assert.deepEqual(restored.ledger,legacy.ledger);
+  assert.deepEqual(restored.journeys,legacy.journeys);
+  assert.deepEqual(restored.ride.pickup.nodes,['nowy','ponwest','poneast','stadium']);
+  assert.deepEqual(routes.pathGeometry(legacy.journeys[0].nodes),['wisla','swietwest','swieteast','targowa','praga','gdeast','north']);
+  assert.equal(people.passengerFor(11,true).pickup,'nowy');
+});
