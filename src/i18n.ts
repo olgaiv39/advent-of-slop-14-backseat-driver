@@ -1,4 +1,4 @@
-import type { Action,Phase } from './engine';
+import type { Action,Phase,State } from './engine';
 import type { Weather } from './weather';
 import type { Issue } from './passengers';
 
@@ -141,7 +141,7 @@ export function actionName(lang:Language,a:Action|'cancellation'){
 }
 const phaseKeys:Record<Phase,Word>={offer:'offer',pickup:'pickup',route:'route',voice:'voicePhase',receipt:'receipt',dispatch:'ready',end:'report'};
 export const phaseName=(l:Language,p:Phase)=>t(l,phaseKeys[p]);
-export const money=(l:Language,n:number)=>n.toLocaleString(l==='pl'?'pl-PL':l==='ru'?'ru-RU':'en-GB',{style:'currency',currency:'PLN',currencyDisplay:l==='pl'?'symbol':'code',maximumFractionDigits:2});
+export const money=(l:Language,n:number)=>(n===0?0:n).toLocaleString(l==='pl'?'pl-PL':l==='ru'?'ru-RU':'en-GB',{style:'currency',currency:'PLN',currencyDisplay:l==='pl'?'symbol':'code',maximumFractionDigits:2});
 export const num=(l:Language,n:number,digits=1)=>n.toLocaleString(l==='pl'?'pl-PL':l==='ru'?'ru-RU':'en-GB',{maximumFractionDigits:digits});
 export function clock(n:number){const m=Math.floor(n)+17*60;return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 const issues:Record<Issue,Triplet>={
@@ -183,3 +183,15 @@ const motives:Triplet[]=[
 ];
 export const voiceLine=(lang:Language,id:number)=>local(lang,voices[id]!);
 export const motivation=(lang:Language,id:number)=>local(lang,motives[id]!);
+
+export function shiftSummary(lang:Language,s:State) {
+  if(!s.finished.length)return t(lang,'summaryQuiet');
+  const km=num(lang,s.ledger.unpaid);
+  const rides=s.finished.length;
+  const frequent=s.finished.filter(ride=>ride.rating>=4.5).length;
+  return local(lang,[
+    `You completed ${rides} rides, earned ${frequent} ratings of 4.5 or better, and drove ${km} km without a passenger.`,
+    `Ukończone kursy: ${rides}. Ocen co najmniej 4,5: ${frequent}. Bez pasażera: ${km} km.`,
+    `Завершено поездок: ${rides}. Оценок от 4,5: ${frequent}. Пробег без пассажира: ${km} км.`,
+  ]);
+}

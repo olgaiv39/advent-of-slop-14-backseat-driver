@@ -39,12 +39,25 @@ export function renderMap(canvas:HTMLCanvasElement, location:Place, route:Place[
   for(const j of journeys)line(points(j.nodes),j.paid?'#87c9b8':'#ddac79',j.paid?2.4:1.55,j.paid?[]:[4,4]);
   if(route.length>1)line(points(route),'#9fe4d2',full?3:2.4);
   if(full){
-    c.font='11px system-ui'; c.fillStyle='#e2e8dd';
-    const labels:Place[]=['bialo','north','praga','stadium','wola','central','onz','konst','airport','mokotow','nowy','lazeast'];
+    c.font='11px system-ui';
+    const labels:Place[]=['bialo','airport','central','stadium','praga','wola','mokotow','konst','onz','nowy','lazeast','north'];
+    const occupied:{x:number;y:number;w:number;h:number}[]=[];
     for(const id of labels){
       const p=places[id];const [x,y]=xy(p.lon,p.lat);
       c.fillStyle='#d5dad3';c.beginPath();c.arc(x,y,2,0,Math.PI*2);c.fill();
-      c.fillText(p.short,x+(id==='central'?-60:6),y+(id==='onz'?-4:id==='central'?13:id==='konst'?10:-4));
+      const labelW=c.measureText(p.short).width;
+      const candidates=[
+        [x+6,y-4],[x-labelW-7,y+3],[x+6,y+14],[x-labelW-7,y-14],
+        [x+13,y-17],[x-labelW-15,y+18],[x+22,y+23],[x-labelW-21,y-20],
+      ] as const;
+      const fit=candidates.map(([tx,ty])=>({x:tx,y:ty-10,w:labelW+4,h:13})).find(box=>
+        box.x>=5&&box.x+box.w<=w-5&&box.y>=2&&box.y+box.h<h-3&&
+        occupied.every(other=>box.x+box.w<other.x||other.x+other.w<box.x||box.y+box.h<other.y||other.y+other.h<box.y));
+      if(!fit)continue;
+      occupied.push(fit);
+      const tx=fit.x>x?fit.x-2:fit.x+fit.w,ty=fit.y+6;
+      if(Math.hypot(tx-x,ty-y)>12)line([[x,y],[tx,ty]],'#91a8ad88',.55);
+      c.fillStyle='#e2e8dd';c.fillText(p.short,fit.x,fit.y+10);
     }
     const [rx,ry]=xy(21.026,52.279);c.font='italic 13px Georgia';c.fillStyle='#85a9bc';c.fillText('Wisła',rx,ry);
   }

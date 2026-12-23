@@ -1,6 +1,6 @@
 import { totals } from './engine';
 import type { State,Phase,Action } from './engine';
-import { t,num,money,clock,actionName,phaseName,weatherName } from './i18n';
+import { t,num,money,clock,actionName,phaseName,weatherName,shiftSummary } from './i18n';
 import type { Language,Word } from './i18n';
 import { passengers } from './passengers';
 import { places } from './roads';
@@ -42,7 +42,7 @@ export function compareMarkup(first:State,second:State,lang:Language,auto:ModeRe
       <table><thead><tr><th></th><th>${t(lang,'original')}<small>${weatherName(lang,first.settings.mode)}</small></th><th>${t(lang,'compared')}<small>${weatherName(lang,second.settings.mode)}</small></th><th>${t(lang,'difference')}</th></tr></thead>
       <tbody>${labels.map((key,i)=>`<tr><th scope="row">${t(lang,key)}</th><td>${value(firstNums[i]!,i)}</td><td>${value(secondNums[i]!,i)}</td><td>${diff(secondNums[i]!-firstNums[i]!,i)}</td></tr>`).join('')}</tbody></table>
     </div>
-    <p class="comparison-explanation">${t(lang,'compareWhy')} ${t(lang,'hourly')}: <strong>${diff(secondNums[2]!-firstNums[2]!,2)}</strong> · ${t(lang,'completed')}: <strong>${diff(secondNums[3]!-firstNums[3]!,3)}</strong> · ${t(lang,'unpaid')}: <strong>${diff(secondNums[4]!-firstNums[4]!,4)}</strong>.</p>
+    <p class="comparison-explanation">${t(lang,'compareWhy')} ${t(lang,'hourly')}: <strong>${diff(secondNums[2]!-firstNums[2]!,2)}</strong> · ${t(lang,'completed')}: <strong>${diff(secondNums[3]!-firstNums[3]!,3)}</strong> · ${t(lang,'unpaid')}: <strong>${diff(secondNums[4]!-firstNums[4]!,4)}</strong> · ${t(lang,'waiting')}: <strong>${diff(secondNums[7]!-firstNums[7]!,7)}</strong>.</p>
     ${auto?`<details><summary>${t(lang,'fallback')} · ${auto.fallbacks.length}</summary>
       <p>${t(lang,'fallbackNote')}</p><ul>${auto.fallbacks.map(e=>`<li><time>${clock(e.minute)}</time> ${phaseName(lang,e.phase)} · ${e.original?actionName(lang,e.original):'—'} → ${actionName(lang,e.substitute)}</li>`).join('')}</ul><p>${t(lang,'unused')}: ${auto.unused}</p></details>`:''}
     <p class="small-note">${t(lang,'compareNote')}</p>
@@ -56,7 +56,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
   const rate=totals(s);
   return `<article id="shift-report" class="report">
    <header class="report-header"><div><p class="eyebrow">${t(lang,'report')} · 17:00–${clock(s.minute)}</p>
-     <h1>${t(lang,'receiptTitle')}</h1><p>${t(lang,s.finished.length?'summaryShift':'summaryQuiet')}</p></div>
+     <h1>${t(lang,'receiptTitle')}</h1><p>${shiftSummary(lang,s)}</p></div>
      <button id="save-report" class="primary" type="button" data-voice="4"><span class="key-number" aria-hidden="true">4</span> ${t(lang,'download')}</button></header>
    <div class="results-strip"><div><span>${t(lang,'hourly')}</span><strong>${money(lang,rate.hourly)}</strong></div>
     <div><span>${t(lang,'net')}</span><strong>${money(lang,rate.net)}</strong></div>
