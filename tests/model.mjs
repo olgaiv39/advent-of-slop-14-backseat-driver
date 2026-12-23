@@ -10,6 +10,7 @@ const people=await vite.ssrLoadModule('/src/passengers.ts');
 const routes=await vite.ssrLoadModule('/src/roads.ts');
 const voice=await vite.ssrLoadModule('/src/voice.ts');
 const persistence=await vite.ssrLoadModule('/src/persistence.ts');
+const junction=await vite.ssrLoadModule('/src/wilenski-traffic.ts');
 const config={mode:'clear',seed:141217,start:'central',vehicle:'petrol',economy:{...economy.profiles.petrol}};
 const simulate=(s)=>{
   for(let i=0;i<240&&s.phase!=='end';i++){
@@ -191,4 +192,40 @@ test('legacy saves repair pending road geometry while retaining the original iti
   assert.deepEqual(restored.ride.pickup.nodes,['nowy','ponwest','poneast','stadium']);
   assert.deepEqual(routes.pathGeometry(legacy.journeys[0].nodes),['wisla','swietwest','swieteast','kijowska','targowa','praga','gdeast','north']);
   assert.equal(people.passengerFor(11,true).pickup,'nowy');
+});
+
+test('Targowa traffic stays in its corridor and clears the junction before conflicting signals',()=>{
+  const sizes={tram:2.28,bus:2.52,car:1.82};
+  function footprint(vehicle,{front,rear}){
+    const dx=front[0]-rear[0],dz=front[1]-rear[1],length=Math.hypot(dx,dz);
+    const side=[-dz/length,dx/length],half=sizes[vehicle.kind]/2;
+    const points=[front,rear].flatMap(([x,z])=>[-1,1].map(sign=>[x+sign*side[0]*half,z+sign*side[1]*half]));
+    return {points,axes:[[dx/length,dz/length],side]};
+  }
+  function overlap(a,b){
+    return [...a.axes,...b.axes].every(([x,z])=>{
+      const p=a.points.map(([u,v])=>x*u+z*v),q=b.points.map(([u,v])=>x*u+z*v);
+      return Math.max(...p)>Math.min(...q)+.01&&Math.max(...q)>Math.min(...p)+.01;
+    });
+  }
+  const spans=({front,rear},lo,hi)=>Math.max(front[1],rear[1])>=lo&&Math.min(front[1],rear[1])<=hi;
+  assert(junction.taxiLane[0][0]-junction.railMedian[0][0]>6);
+  for(let step=0;step<junction.cycleSeconds*20;step++){
+    const t=step/20,phase=junction.phaseAt(t),vehicles=junction.trafficAt(t),walkers=junction.crossingAt(t);
+    if(walkers.length)assert.equal(phase,'walk');
+    for(const [i,v] of vehicles.entries()){
+      for(const section of v.sections){
+        for(const other of vehicles.slice(i+1)){
+          assert(!other.sections.some(q=>overlap(footprint(v,section),footprint(other,q))),v.id+' / '+other.id+' at '+t);
+        }
+        if(walkers.length)assert(!spans(section,59.2,63),v.id+' at pedestrian crossing');
+        if(!spans(section,55,74))continue;
+        assert((v.kind==='tram'?['through-trams','turning-tram','clear']:['road','amber']).includes(phase),v.id+' under '+phase);
+      }
+    }
+  }
+  for(const [time,id] of [[5,'north-tram'],[8,'south-tram'],[16,'turn-tram'],[45,'bus-in']]){
+    assert(junction.trafficAt(time).some(v=>v.id===id&&v.stopped),id+' dwell');
+  }
+  assert(junction.trafficAt(16).filter(v=>v.kind==='tram'&&!v.stopped).length>=2);
 });

@@ -4,13 +4,13 @@ import type { State,Journey } from './engine';
 import { weatherAt } from './weather';
 import type { Weather } from './weather';
 import { renderMap } from './map';
-import { paintWilenskiTrams } from './wilenski';
+import { paintWilenski } from './wilenski';
 import type { Plate } from './wilenski';
 
 export const wiperModes=['off','intermittent','normal','fastWipe'] as const;
 export type Wipers=typeof wiperModes[number];
 export type Look={weather:Weather;blend:number;minute:number;pickup:boolean;actor:number|null;scene:Art;caption:string};
-export const artPath=(art:Art|'cockpit')=>`./art/${art}.webp${art==='wilenski'?'?v=plac-wilenski':''}`;
+export const artPath=(art:Art|'cockpit')=>`./art/${art}.webp${art==='wilenski'?'?v=targowa-lanes':''}`;
 export const driveDuration=(journey:Journey)=>Math.min(6500,3100+610*(journey.nodes.length-1));
 export const personPath=(id:number)=>'./people/'+id+'.webp';
 const imgs=new Map<string,HTMLImageElement>();
@@ -65,6 +65,7 @@ export class Cockpit {
   wipers:Wipers='intermittent';
   present=false;
   private now=2.1;
+  private wilenskiArrival=0;
   private nextPaint=0;
   private lastPaint=0;
   private legs:TravelLeg[]=[];
@@ -203,6 +204,7 @@ export class Cockpit {
     const night=Math.min(.48,Math.max(0,(look.minute-65)/700));
     if(look.scene!==this.art&&street(look.scene).naturalWidth){
       this.lastArt=this.art;this.art=look.scene;this.fade=0;
+      if(look.scene==='wilenski')this.wilenskiArrival=this.now;
     }
     this.fade=this.reduced?1:Math.min(1,this.fade+dt*2.7);
     this.wetness=lerp(this.wetness,dry?0:look.weather==='snow'?.29:.68+precipitation*.30,this.reduced?1:.035);
@@ -213,7 +215,7 @@ export class Cockpit {
       const frameWidth=wilenski?Math.min(sceneWidth,w*1.28):sceneWidth;
       const frameOffset=wilenski?(w-frameWidth)*.50:sceneOffset;
       const expand=speed*(wilenski?.019:.033);
-      const shift=this.reduced?0:Math.sin(this.now*.52)*frameWidth*.005*speed;
+      const shift=this.reduced?0:Math.sin(this.now*.52)*frameWidth*(wilenski?.0015:.005)*speed;
       const skyline=sceneLines[art]?.[1];
       const standardHeight=skyline ? .553/skyline : (art==='palace' ? .827 : .795);
       const height=join&&art==='targowa' ? transitionHorizon/.76 : wilenski
@@ -235,7 +237,7 @@ export class Cockpit {
     c.save();c.beginPath();c.rect(0,0,w,h*.674);c.clip();
     const wilenski=this.art==='wilenski'?framing('wilenski'):null;
     const horizon=wilenski?wilenski.y+wilenski.height*.535:h*(this.art==='palace'?.535:.553);
-    const center=wilenski?wilenski.x+wilenski.width*.60:sceneOffset+sceneWidth*(this.art?sceneLines[this.art]?.[0]??.528:.528);
+    const center=wilenski?wilenski.x+wilenski.width*.55:sceneOffset+sceneWidth*(this.art?sceneLines[this.art]?.[0]??.528:.528);
     if(dry){
       const roadMatte=c.createLinearGradient(0,horizon,0,h*.68);
       roadMatte.addColorStop(0,'#1c202700');roadMatte.addColorStop(1,'#20222963');
@@ -250,7 +252,7 @@ export class Cockpit {
       c.lineTo(center+w*.38,h*.685);c.lineTo(center-w*.44,h*.685);c.fill();
     }
     const neighborhood=this.art==='saska'||this.art==='zabkowska'||this.art==='koneser';
-    if(wilenski)paintWilenskiTrams(c,wilenski,this.now,this.reduced,fog,this.fade);
+    if(wilenski)paintWilenski(c,wilenski,this.now-this.wilenskiArrival,this.reduced,fog,this.fade,this.wetness);
     else this.drawTraffic(c,w,h,horizon,center,speed,fog,look.pickup,neighborhood);
     if(look.weather==='snow')this.drawSnow(c,w,h,horizon,precipitation);
     if(fog>.01){

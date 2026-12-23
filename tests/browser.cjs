@@ -315,10 +315,16 @@ async function main(){
     await interchange.reload({waitUntil:'networkidle'});
     await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
     const tramRequest=interchange.waitForResponse(response=>response.url().endsWith('/art/wilenski-tram.webp')&&response.ok());
+    const roadRequest=interchange.waitForResponse(response=>response.url().endsWith('/art/wilenski-road.webp')&&response.ok());
     await command(interchange,'accept');
     await interchange.locator('#cockpit[data-scene="wilenski"]').waitFor();
-    await tramRequest;
+    await Promise.all([tramRequest,roadRequest]);
     assert.equal((await saved(interchange)).state.location,'praga');
+    await interchange.locator('[data-action="meet"]:enabled').waitFor();
+    await command(interchange,'meet');
+    await command(interchange,'fast');
+    await interchange.locator('.speaker blockquote').waitFor();
+    await interchange.evaluate(()=>window.scrollTo(0,0));
     const scenePixels=()=>interchange.locator('#cockpit').evaluate(canvas=>{
       const c=canvas.getContext('2d');
       const crop=c.getImageData(canvas.width*.16,canvas.height*.36,canvas.width*.47,canvas.height*.16);
@@ -341,7 +347,7 @@ async function main(){
       await p.close();
     }
     assert.deepEqual(errors,[]);
-    console.log(`Passed the Targowa approach and animated Dworzec Wileński cockpit in clear weather and rain. Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
+    console.log(`Passed the Targowa approach and moving junction traffic during dialogue, with clear-weather and rain cockpit checks. Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
