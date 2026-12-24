@@ -28,3 +28,7 @@ The Chromium script in `tests/browser.cjs` uses Playwright and a production site
 ## How it was made
 
 Olga Ivanova directed the project. OpenAI Codex (GPT-6) implemented the browser application, wrote the three-language dialogue, and ran verification. ImageGen created the original visual assets. Session token usage was unavailable at publication.
+
+## Docker
+
+Run `docker compose up --build` to serve the production build locally. See the [Docker guide](docs/docker.md) for the port, development and validation commands.
