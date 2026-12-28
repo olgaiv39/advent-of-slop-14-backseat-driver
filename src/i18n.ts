@@ -134,6 +134,8 @@ const words={
   replayUnavailable:['Automatic comparison needs a usable decision history.','Porównanie automatyczne wymaga prawidłowej historii decyzji.','Для автоматического сравнения нужна пригодная история решений.'],
   replayTruncated:['The comparison stopped at its decision limit.','Porównanie przerwano po osiągnięciu limitu decyzji.','Сравнение остановлено на пределе числа решений.'],
   historicAccounting:['Original historical totals are shown, including amounts recorded by earlier rules.','Pokazano pierwotne wyniki, w tym wartości zapisane według wcześniejszych reguł.','Показаны исходные итоги, включая значения, записанные по прежним правилам.'],
+  supplementaryRecovered:['Some report details were recalculated from the recorded decisions.','Część szczegółów raportu przeliczono na podstawie zapisanych decyzji.','Некоторые данные отчёта пересчитаны по записанным решениям.'],
+  supplementaryUnavailable:['Some report details are unavailable because the saved history could not verify them.','Niektóre szczegóły raportu są niedostępne, ponieważ nie można ich potwierdzić na podstawie zapisu.','Некоторые данные отчёта недоступны, поскольку их нельзя подтвердить по сохранённой истории.'],
   overtime:['Overtime after 02:00','Czas po 02:00','Время после 02:00'],
   shortcutHint:['Passenger advice comes with uncertainty. Check if it is worth the time.','Wskazówki pasażerów bywają zawodne. Sprawdź, czy warto poświęcić na nie czas.','Советы пассажиров иногда подводят. Решите, стоит ли проверять их.'],
 } satisfies Record<string,Triplet>;
@@ -223,7 +225,7 @@ export function shiftSummary(lang:Language,s:State) {
   const rides=s.finished.length;
   const frequent=s.finished.filter(ride=>ride.rating>=4.5).length;
   return local(lang,[
-    `You completed ${rides} rides, earned ${frequent} ratings of 4.5 or better, and drove ${km} km without a passenger.`,
+    `You completed ${rides} ${rides===1?'ride':'rides'}, earned ${frequent} ${frequent===1?'rating':'ratings'} of 4.5 or better, and drove ${km} km without a passenger.`,
     `Ukończone kursy: ${rides}. Ocen co najmniej 4,5: ${frequent}. Bez pasażera: ${km} km.`,
     `Завершено поездок: ${rides}. Оценок от 4,5: ${frequent}. Пробег без пассажира: ${km} км.`,
   ]);

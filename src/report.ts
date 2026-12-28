@@ -14,6 +14,7 @@ export const recognise=(s:State):Word=>s.finished.some(p=>p.helpful)?'expert':
   s.settings.mode==='rain'||s.settings.mode==='heavy'?'rainPro':
   totals(s).rating>=4.65?'diplomat':'patient';
 const person=(id:number)=>passengers[id]?.name??'—';
+const reportNote=(status:'recovered'|'unavailable')=>status==='recovered'?'supplementaryRecovered':'supplementaryUnavailable';
 function metrics(s:State,lang:Language){
   const n=(v:number)=>num(lang,v);
   const c=(v:number)=>money(lang,v);
@@ -23,7 +24,8 @@ function metrics(s:State,lang:Language){
     ['commission',c(-s.ledger.commission)],['energy',c(-s.ledger.energy)],['wear',c(-s.ledger.wear)],
     ['rental',c(-net.rental)],['net',c(net.net)],['hourly',c(net.hourly)],['paid',n(s.ledger.paid)+' km'],
     ['unpaid',n(s.ledger.unpaid)+' km'],['waiting',n(s.ledger.waiting)+' '+t(lang,'minutes')],
-    ['idle',n(s.ledger.idle)+' '+t(lang,'minutes')],['cancelLoss',c(s.ledger.cancellationLoss)],
+    ['idle',n(s.ledger.idle)+' '+t(lang,'minutes')],
+    ['cancelLoss',s.reportAccounting?.cancellation==='unavailable'||s.ledger.cancellationLoss===null?'—':c(s.ledger.cancellationLoss)],
     ['duration',n(s.minute/60)+' '+t(lang,'hours')],['completed',String(s.finished.length)],['cancels',String(s.cancelled)],
     ['rating',net.rating?num(lang,net.rating,2)+' / 5':'—'],['fatigue',n(s.fatigue)+'%'],['stress',n(s.stress)+'%'],
   ] as const satisfies readonly (readonly [Word,string])[];
@@ -52,8 +54,10 @@ export function compareMarkup(first:State,second:State,lang:Language,auto:ModeRe
   </div>`;
 }
 export function reportMarkup(s:State,lang:Language,original:State|null,mode:WeatherMode,result:ModeResult|null){
-  const ranked=[...s.finished].sort((a,b)=>b.net-a.net);
+  const ranked=s.reportAccounting?.trips==='unavailable'||s.finished.some(trip=>trip.net===null)?[]:s.finished.flatMap(trip=>
+    trip.net===null?[]:[{id:trip.id,net:trip.net}]).sort((a,b)=>b.net-a.net);
   const best=ranked[0],worst=ranked.at(-1),demanded=[...s.finished].sort((a,b)=>b.demanding-a.demanding)[0];
+  const notes=new Set([s.reportAccounting?.trips,s.reportAccounting?.cancellation]);
   const helpful=s.finished.find(p=>p.helpful);
   const values=metrics(s,lang);
   const rate=totals(s);
@@ -63,6 +67,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
      <button id="save-report" class="primary" type="button" data-voice="4"><span class="key-number" aria-hidden="true">4</span> ${t(lang,'download')}</button></header>
    ${s.minute>endMinute?`<p class="small-note" id="shift-overtime">${t(lang,'overtime')} · ${num(lang,s.minute-endMinute,2)} ${t(lang,'minutes')}</p>`:''}
    ${s.historicalAccounting?`<p class="small-note">${t(lang,'historicAccounting')}</p>`:''}
+   ${[...notes].map(status=>status?`<p class="small-note">${t(lang,reportNote(status))}</p>`:'').join('')}
    <div class="results-strip"><div><span>${t(lang,'hourly')}</span><strong>${money(lang,rate.hourly)}</strong></div>
     <div><span>${t(lang,'net')}</span><strong>${money(lang,rate.net)}</strong></div>
     <div><span>${t(lang,'completed')}</span><strong>${s.finished.length}</strong></div>
@@ -130,6 +135,8 @@ export async function exportReport(s:State,lang:Language,current:()=>boolean=()=
   c.drawImage(map,830,512);
   c.font='16px system-ui';c.fillStyle='#293634';
   c.fillText(t(lang,'mapNote'),830,923,530);c.fillText(t(lang,'operatingNote'),75,983,1288);
+  const status=s.reportAccounting?.cancellation;
+  if(status)c.fillText(t(lang,reportNote(status)),75,953,1288);
   c.strokeStyle='#7a7966';c.strokeRect(17,17,1406,1016);
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!current())return false;
