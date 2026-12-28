@@ -6,7 +6,7 @@ export const profiles:Record<Vehicle,Economy>={
   hybrid:{unitPrice:6.4,efficiency:5.1,commission:.22,wear:.36,rental:0,base:11,perKm:3.1},
   electric:{unitPrice:1.85,efficiency:18,commission:.22,wear:.28,rental:0,base:11,perKm:3.1},
 };
-export type Ledger={gross:number; tips:number; cancellation:number; commission:number; energy:number; wear:number; paid:number; unpaid:number; waiting:number; idle:number; cancellationLoss:number};
+export type Ledger={gross:number; tips:number; cancellation:number; commission:number; energy:number; wear:number; paid:number; unpaid:number; waiting:number; idle:number; cancellationLoss:number|null};
 export const initialLedger=():Ledger=>({gross:0,tips:0,cancellation:0,commission:0,energy:0,wear:0,paid:0,unpaid:0,waiting:0,idle:0,cancellationLoss:0});
 export const cents=(x:number)=>Math.round((x+Number.EPSILON)*100)/100;
 export const fare=(km:number,factor:number,econ:Economy)=>cents((econ.base+km*econ.perKm)*factor);

@@ -1,6 +1,6 @@
 import { wiperModes } from './cockpit';
 import type { Wipers } from './cockpit';
-import { conditions, endMinute, events, planned } from './engine';
+import { apply, begin, conditions, endMinute, events, planned } from './engine';
 import type { Settings, State } from './engine';
 import { commission, fare, vehicles } from './economy';
 import { languages } from './i18n';
@@ -51,7 +51,7 @@ const actionNames=Object.values(actionsByPhase).flat();
 // Even a minimum-speed graph move for all 540 minutes fits in this budget.
 const historyLimit=4096;
 const maxSimpleRoadKm=sum(roads,r=>r.km);
-const ledgerFields=['gross','tips','cancellation','commission','energy','wear','paid','unpaid','waiting','idle','cancellationLoss'] as const;
+const ledgerFields=['gross','tips','cancellation','commission','energy','wear','paid','unpaid','waiting','idle'] as const;
 
 function settings(value:unknown):value is Settings {
   if(!row(value)||!integer(value.seed,-Number.MAX_SAFE_INTEGER)||!oneOf(weatherModes,value.mode)
@@ -76,9 +76,9 @@ function validLog(value:unknown,minimum:number,minute:number):value is State['lo
     &&oneOf([...actionNames,'cancellation'],entry.action)&&(entry.person===null||person(entry.person)));
 }
 
-function trip(value:unknown,minimum:number):value is State['finished'][number]{
+function trip(value:unknown,minimum:number):value is Omit<State['finished'][number],'net'>&{net?:unknown}{
   return row(value)&&person(value.id)&&(value.destination===undefined||place(value.destination))
-    &&finite(value.gross,0)&&finite(value.tip,0)&&finite(value.rating,1,5)&&finite(value.net,-Number.MAX_SAFE_INTEGER)
+    &&finite(value.gross,0)&&finite(value.tip,0)&&finite(value.rating,1,5)
     &&finite(value.km,0)&&finite(value.elapsed,minimum)&&bool(value.helpful)&&finite(value.demanding,0)
     &&(value.onTime===null||bool(value.onTime));
 }
@@ -196,6 +196,61 @@ function checkAccounting(s:State){
     &&ledgerFields.every(k=>!['waiting','idle'].includes(k)||l[k]<=Math.max(0,s.minute)+1e-7);
 }
 
+// Reconcile only an exact recorded trajectory. Policy replay can substitute
+// decisions, and earlier game versions can use different geometry or rules.
+function reproduceReportAccounting(s:State):State|null {
+  if(s.log.length>320)return null;
+  try{
+    let replay=begin(s.settings);
+    for(let i=0;i<s.log.length;){
+      const {action}=s.log[i]!;
+      if(action==='cancellation')return null;
+      const next=apply(replay,action);
+      if(next===replay||!next.log.slice(i).every((entry,j)=>{
+        const saved=s.log[i+j];
+        return saved&&entry.action===saved.action&&entry.person===saved.person&&near(entry.minute,saved.minute);
+      }))return null;
+      replay=next;
+      i=next.log.length;
+    }
+    return replay.phase===s.phase&&replay.location===s.location&&replay.index===s.index
+      &&near(replay.minute,s.minute)&&replay.cancelled===s.cancelled
+      &&ledgerFields.every(k=>near(replay.ledger[k],s.ledger[k]))
+      &&replay.finished.length===s.finished.length&&replay.finished.every((trip,i)=>{
+        const saved=s.finished[i]!;
+        return trip.id===saved.id&&trip.gross===saved.gross&&trip.tip===saved.tip&&near(trip.km,saved.km);
+      })?replay:null;
+  }catch{return null;}
+}
+
+function restoreReportAccounting(s:State,loss:unknown,contributions:unknown[]){
+  const replay=s.finished.length||s.cancelled?reproduceReportAccounting(s):null;
+  let protectedRecord=false;
+  const restore=(stored:unknown,expected:number|null,min:number,preserveHistorical:boolean)=>{
+    const value=finite(stored,min)?stored:null;
+    const discrepant=expected!==null&&value!==null&&!near(expected,value);
+    if(stored!==null&&value===null||discrepant)protectedRecord=true;
+    if(discrepant&&preserveHistorical)return {value,status:'unavailable' as const};
+    if(expected===null)return {value,status:'unavailable' as const};
+    if(value===null||!near(expected,value))return {value:expected,status:'recovered' as const};
+    return {value,status:undefined};
+  };
+  // An old itinerary may allocate costs differently even when the totals agree.
+  const historical=s.settings.itinerary==='original';
+  const cancellation=restore(loss,s.cancelled===0?0:replay?.ledger.cancellationLoss??null,0,historical&&s.cancelled>0);
+  s.ledger={...s.ledger,cancellationLoss:cancellation.value};
+  let trips:NonNullable<State['reportAccounting']>['trips'];
+  s.finished=s.finished.map((trip,i)=>{
+    const result=restore(contributions[i],replay?.finished[i]?.net??null,-Number.MAX_SAFE_INTEGER,historical);
+    if(result.status==='unavailable')trips=result.status;
+    else trips??=result.status;
+    return {...trip,net:result.value};
+  });
+  delete s.reportAccounting;
+  if(trips||cancellation.status)s.reportAccounting={trips,cancellation:cancellation.status};
+  return protectedRecord;
+}
+
 function decodeState(value:unknown):{state:State;legacy:boolean;protected:boolean}|null {
   if(!row(value)||value.version!==1||!settings(value.settings)||!oneOf(phases,value.phase)
     ||!place(value.location)||!integer(value.index,0,passengers.length)
@@ -222,6 +277,7 @@ function decodeState(value:unknown):{state:State;legacy:boolean;protected:boolea
   if(!validLog(state.log,minimum,state.minute))return null;
   if(state.phase==='end'&&state.minute<endMinute&&state.log.at(-1)?.action!=='end')return null;
   if(!checkRide(state,legacy)||!checkAccounting(state))return null;
+  const protectedReport=restoreReportAccounting(state,ledger.cancellationLoss,value.finished.map(trip=>trip.net));
   const logged=state.log.filter(x=>x.action!=='cancellation');
   let index=0;
   const aligned=validPolicy(state.policy)&&state.policy.length===logged.length&&state.policy.every((choice,i)=>{
@@ -236,7 +292,7 @@ function decodeState(value:unknown):{state:State;legacy:boolean;protected:boolea
   }
   const accounting=state.phase==='end'&&(ledgerFields.some(k=>state.ledger[k]<0)||state.minute<0||state.finished.some(t=>t.elapsed<0));
   if(accounting)state.historicalAccounting=true;
-  return {state,legacy,protected:incomplete||accounting};
+  return {state,legacy,protected:incomplete||accounting||protectedReport};
 }
 
 function sameScenario(current:State,original:State){

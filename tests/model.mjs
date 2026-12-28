@@ -249,4 +249,6 @@ const {registerIntegrity}=await import('./integrity.mjs');
 await registerIntegrity(vite,{model,economy,persistence,routes,voice,config,simulate});
 const {registerReview}=await import('./review.mjs');
 await registerReview(vite,{model,persistence,config,simulate});
+const {registerMaintenance}=await import('./maintenance.mjs');
+await registerMaintenance(vite,{model,persistence,config,simulate,economy,routes});
 after(()=>vite.close());

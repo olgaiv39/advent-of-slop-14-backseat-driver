@@ -12,7 +12,7 @@ export const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n
 export type Settings={seed:number; mode:WeatherMode;start:Place;vehicle:Vehicle;economy:Economy;weatherTuning?:WeatherTuning;itinerary?:'original'|'east-bank'};
 export type Phase='offer'|'pickup'|'route'|'voice'|'receipt'|'dispatch'|'end';
 export type Action='accept'|'decline'|'meet'|'loop'|'cancel'|'fast'|'short'|Response|'next'|'wait'|'shortBreak'|'tea'|'meal'|'end'|`move:${Place}`;
-export type Pay={id:number;destination?:Place;gross:number; tip:number;rating:number;net:number;km:number; elapsed:number;helpful:boolean;demanding:number; onTime:boolean|null};
+export type Pay={id:number;destination?:Place;gross:number; tip:number;rating:number;net:number|null;km:number; elapsed:number;helpful:boolean;demanding:number; onTime:boolean|null};
 export type Journey={nodes:Place[];paid:boolean;minutes:number};
 export type Log={minute:number;action:Action|'cancellation';person:number|null};
 export type Choice={key:string; action:Action};
@@ -22,6 +22,7 @@ export type Ride={
 };
 export type State={
   version:1;replayIncomplete?:true;historicalAccounting?:true;settings:Settings; phase:Phase; minute:number; location:Place; index:number;ride:Ride|null;
+  reportAccounting?:{trips?:'recovered'|'unavailable'; cancellation?:'recovered'|'unavailable'};
   ledger:Ledger;fatigue:number;stress:number;quality:number;cancelled:number;finished:Pay[];
   journeys:Journey[]; log:Log[]; policy:Choice[]; shifts:Record<TrafficEvent,number>;
 };
@@ -107,7 +108,7 @@ function cancel(s:State,passengerCancelled:boolean){
   const r=s.ride!;
   const credit=passengerCancelled&&s.minute-r.started>=9?7:0;
   s.ledger.cancellation+=credit;
-  s.ledger.cancellationLoss+=Math.max(0,cost(s)-r.costBefore-credit);
+  if(s.ledger.cancellationLoss!==null)s.ledger.cancellationLoss+=Math.max(0,cost(s)-r.costBefore-credit);
   s.cancelled++;
   if(passengerCancelled)s.log.push({minute:s.minute,action:'cancellation',person:r.id});
   s.phase='receipt';
