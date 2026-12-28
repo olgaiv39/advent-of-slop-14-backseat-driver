@@ -1,5 +1,5 @@
 import './style.css';
-import { apply,actions,begin,conditions,events,planned,policyReplay,pickupExtra,totals } from './engine';
+import { apply,actions,begin,conditions,events,planned,comparePolicy,pickupExtra,totals } from './engine';
 import type { Action,Settings,State,Journey } from './engine';
 import { profiles,vehicles } from './economy';
 import type { Economy,Vehicle } from './economy';
@@ -12,26 +12,34 @@ import { actionName,clock,languages,money,motivation,num,phaseName,pickupLine,t,
 import type { Language,Word } from './i18n';
 import { Cockpit, driveDuration, personPath, wiperModes } from './cockpit';
 import type { Wipers } from './cockpit';
-import { load,save } from './persistence';
+import { backupBlob,openCheckpoint,saveKey } from './persistence';
+import type { Saved } from './persistence';
+import { economyBounds } from './save-schema';
 import { renderMap } from './map';
 import { exportReport,reportMarkup } from './report';
 import { Voice } from './voice';
 import { CabinSound } from './sound';
 
 const app=document.querySelector<HTMLElement>('#app')!;
-const restored=load();
+const checkpoint=openCheckpoint();
+const initial=checkpoint.status;
+const restored='value' in initial?initial.value:null;
 const compactMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let lang:Language=restored?.lang??'en';
 let state=restored?.state??null;
 let original=restored?.original??null;
-let config:Settings=restored?.config??{seed:141217,mode:'dynamic',start:'central',vehicle:'hybrid',economy:{...profiles.hybrid}};
+const defaultConfig=():Settings=>({seed:141217,mode:'dynamic',start:'central',vehicle:'hybrid',economy:{...profiles.hybrid}});
+let config:Settings=restored?.config??defaultConfig();
 let reduced=restored?.reduced??compactMotion.matches;
 let wipers:Wipers=restored?.wipers??'intermittent';
 let paused=restored?.paused??false;
 let compareMode:WeatherMode=state?.settings.mode==='rain'?'clear':'rain';
-let compared:ReturnType<typeof policyReplay>|null=null;
+let compared:ReturnType<typeof comparePolicy>|null=null;
 let movingUntil=0;
 let remaining=0;
+const storageWords={protected:'storageProtected',unavailable:'storageUnavailable',failed:'storageFailed',conflict:'storageConflict'} as const;
+let storageProblem:keyof typeof storageWords|null=initial.kind==='unavailable'?'unavailable':
+  initial.kind==='damaged'||initial.kind==='unsupported'||initial.kind==='protected'?'protected':null;
 let status:Word='voice';
 let toastTimer:ReturnType<typeof setTimeout>;
 let motionTimer:ReturnType<typeof setTimeout>;
@@ -61,7 +69,76 @@ const voice=new Voice(handleVoice,next=>{
   const opener=by('voice-button');if(opener)opener.dataset.listening=String(voice.on);
 });
 
-function persist(){save({version:1,lang,state,original,config,reduced,wipers,paused});}
+function snapshot():Saved{return {version:1,lang,state,original,config,reduced,wipers,paused};}
+function persistenceResult(result:ReturnType<typeof checkpoint.write>){
+  storageProblem=result==='saved'?null:result;
+  renderStorage();
+}
+function persist(){persistenceResult(checkpoint.write(snapshot()));}
+function resetMotion(){
+  clearTimeout(motionTimer);
+  remaining=0;movingUntil=0;view.drive(null);
+}
+function loadStored(){
+  const reread=checkpoint.retry();
+  if(reread.kind==='unavailable'){persistenceResult('unavailable');return;}
+  if(reread.kind==='damaged'||reread.kind==='unsupported'){persistenceResult('protected');return;}
+  const restored='value' in reread?reread.value:null;
+  if(restored){
+    ({lang,state,original,config,reduced,wipers,paused}=restored);
+  }else{
+    state=null;original=null;config=defaultConfig();paused=false;
+  }
+  storageProblem=reread.kind==='protected'?'protected':null;
+  compared=null;
+  compareMode=state?.settings.mode==='rain'?'clear':'rain';
+  resetMotion();render();
+  if(reread.kind==='legacy')persist();
+}
+function reviewReplacement(){
+  const consent=checkpoint.consent();
+  if(!consent){persistenceResult('unavailable');return;}
+  modal(w('storageReview'),`<p>${w('storageReplace')}</p>
+    <div class="confirm-options">
+      <button id="storage-back" type="button" data-voice="2">${w('back')}</button>
+      ${consent.raw!==null?`<button id="storage-backup" type="button">${w('storageBackup')}</button>`:''}
+      <button id="storage-confirm" class="primary" type="button" data-voice="1">${w('confirm')}</button>
+    </div>`);
+  by('storage-back')!.onclick=()=>by<HTMLDialogElement>('modal')!.close();
+  const backup=by('storage-backup');
+  if(backup&&consent.raw!==null){
+    const raw=consent.raw;
+    backup.onclick=()=>{
+      try{
+        const url=URL.createObjectURL(backupBlob(raw));
+        try{
+          const link=document.createElement('a');
+          link.href=url;link.download='five-stars-warsaw-save.txt';link.click();
+        }finally{setTimeout(()=>URL.revokeObjectURL(url),10000);}
+      }catch{notify('storageBackupFailed');}
+    };
+  }
+  by('storage-confirm')!.onclick=()=>{
+    const result=checkpoint.replace(snapshot(),consent);
+    if(result==='saved'||result==='conflict'||result==='unavailable')by<HTMLDialogElement>('modal')!.close();
+    persistenceResult(result);
+  };
+}
+function renderStorage(){
+  const panel=by('storage-status');
+  if(!panel)return;
+  panel.hidden=!storageProblem;
+  if(!storageProblem){panel.innerHTML='';return;}
+  const loadLabel=storageProblem==='conflict'?'storageLoad':'storageRetry';
+  panel.innerHTML=`<p role="status">${w(storageWords[storageProblem])}</p>
+    <button id="storage-retry" type="button" class="tool">${w(loadLabel)}</button>
+    ${storageProblem==='failed'?`<button id="storage-save-again" type="button" class="tool">${w('storageRetryWrite')}</button>`:''}
+    <button id="storage-review" type="button" class="tool">${w('storageReview')}</button>`;
+  by('storage-retry')!.onclick=()=>state?confirm(loadLabel,loadStored):loadStored();
+  const saveAgain=by('storage-save-again');
+  if(saveAgain)saveAgain.onclick=()=>{const result=checkpoint.retryWrite();if(result)persistenceResult(result);};
+  by('storage-review')!.onclick=reviewReplacement;
+}
 function notify(key:Word){
   clearTimeout(toastTimer);
   const notice=by('notice');if(!notice)return;
@@ -90,6 +167,7 @@ function render(journey:Journey|null=null){
         <nav class="language" aria-label="${w('languages')}">${languages.map(l=>`<button type="button" data-lang="${l}" lang="${l}" aria-current="${l===lang}">${l.toUpperCase()}</button>`).join('')}</nav>
       </div>
     </header>
+    <aside id="storage-status" hidden></aside>
     ${end?reportMarkup(sh!,lang,original,compareMode,compared):`${cockpitMarkup(sh)}${settings?setupMarkup():sessionMarkup(sh!)}`}
     <footer><span>${w('fictional')}</span><span>${w('mapNote')}</span></footer>
     <div id="notice" role="status" aria-live="polite"></div>
@@ -107,7 +185,7 @@ function render(journey:Journey|null=null){
     if(sh)bindSession(sh);else bindSetup();
   }
   if(end)view.attach(null,null);
-  persist();
+  renderStorage();
 }
 
 function visibleRoute(s:State):Place[]{
@@ -152,15 +230,20 @@ function cockpitMarkup(s:State|null){
     <div class="scene-caption" aria-hidden="true">${s&&shown.length>1?places[shown.at(-1)!].short:''}</div>
   </section>`;
 }
-const economyFields:[keyof Economy,Word,number,number,number][]=[
- ['unitPrice','unitPrice',.05,30,.05],['efficiency','efficiency',.5,50,.1],['commission','commissionPct',0,50,1],
- ['wear','wearRate',0,5,.01],['rental','rentRate',0,600,1],['base','baseRate',0,75,.5],['perKm','kmRate',.1,15,.1],
+const economyFields:[keyof Economy,Word,number][]=[
+ ['unitPrice','unitPrice',.05],['efficiency','efficiency',.1],['commission','commissionPct',1],
+ ['wear','wearRate',.01],['rental','rentRate',1],['base','baseRate',.5],['perKm','kmRate',.1],
 ];
 function assumptionMarkup(){
   return `<details class="assumptions" id="assumptions"><summary>${w('assumptions')}</summary>
     <p>${w('assumed')}</p>
-    <div class="assumption-inputs">${economyFields.map(([key,label,min,max,step])=>`<label>${w(label)}
-      <input type="number" data-economy="${key}" min="${min}" max="${max}" step="${step}" value="${key==='commission'?Math.round(config.economy[key]*100):config.economy[key]}"></label>`).join('')}</div>
+    <div class="assumption-inputs">${economyFields.map(([key,label,step])=>{
+      const [min,max]=economyBounds[key];
+      const scale=key==='commission'?100:1;
+      const value=key==='commission'?Math.round(config.economy[key]*scale):config.economy[key];
+      return `<label>${w(label)}
+        <input type="number" data-economy="${key}" min="${min*scale}" max="${max*scale}" step="${step}" value="${value}"></label>`;
+    }).join('')}</div>
     <div class="table-wrap"><table class="assumption-table"><thead><tr><th>${w('weather')}</th>${(['coefFare','coefDemand','coefTime','coefEnergy','coefMood','coefFatigue'] as const).map(key=>`<th>${w(key)}</th>`).join('')}</tr></thead>
     <tbody>${(['clear','rain','heavy','snow'] as const).map(id=>`<tr><th>${w(id)}</th>${Object.entries(factors[id]).map(([key,n],i)=>`<td><input data-factor="${key}" data-weather-mode="${id}" type="number" min=".25" max="4" step=".05" value="${config.weatherTuning?.[id]?.[key as keyof Factor]??n}"
       aria-label="${w(id)} · ${w((['coefFare','coefDemand','coefTime','coefEnergy','coefMood','coefFatigue'] as const)[i]!)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
@@ -240,13 +323,13 @@ function sessionMarkup(s:State){
 
 function bindShared(){
   app.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach(button=>button.onclick=()=>{
-    lang=button.dataset.lang as Language;render(); app.querySelector<HTMLButtonElement>(`[data-lang="${lang}"]`)?.focus({preventScroll:true});
+    lang=button.dataset.lang as Language;persist();render(); app.querySelector<HTMLButtonElement>(`[data-lang="${lang}"]`)?.focus({preventScroll:true});
   });
   const button=by('pause');if(button)button.onclick=togglePause;
   const resume=by('paused-resume');if(resume)resume.onclick=togglePause;
   by('voice-button')!.onclick=showVoice;
   const restart=by('restart');if(restart)restart.onclick=()=>confirm('resetQ',()=>{
-    state=null;original=null;compared=null;paused=false;remaining=0;movingUntil=0;view.drive(null);render();window.scrollTo(0,0);
+    state=null;original=null;compared=null;paused=false;resetMotion();persist();render();window.scrollTo(0,0);
   });
   const dialog=by<HTMLDialogElement>('modal')!;
   dialog.onclick=event=>{if(event.target===dialog)dialog.close();};
@@ -261,7 +344,7 @@ function bindSetup(){
   vehicle.onchange=()=>{
     const keep=(by<HTMLDetailsElement>('assumptions')?.open??false);
     config={...config,vehicle:vehicle.value as Vehicle,economy:{...profiles[vehicle.value as Vehicle]}};
-    render();if(keep)by<HTMLDetailsElement>('assumptions')!.open=true;by('vehicle-select')?.focus({preventScroll:true});
+    persist();render();if(keep)by<HTMLDetailsElement>('assumptions')!.open=true;by('vehicle-select')?.focus({preventScroll:true});
   };
   app.querySelectorAll<HTMLInputElement>('[data-factor]').forEach(input=>input.onchange=()=>{
     if(!input.value||!Number.isFinite(input.valueAsNumber))return;
@@ -300,7 +383,7 @@ function bindSession(s:State){
   };
 }
 function startShift(){
-  state=begin(config);paused=false;compared=null;original=null;view.drive(null);render();window.scrollTo(0,0);
+  state=begin(config);paused=false;compared=null;original=null;view.drive(null);persist();render();window.scrollTo(0,0);
 }
 function unlock(){
   clearTimeout(motionTimer);
@@ -321,7 +404,7 @@ function choose(action:Action,allowEnd=false){
   const animationTime=journey&&!reduced&&!compactMotion.matches?driveDuration(journey):0;
   const animate=animationTime>0;
   movingUntil=animate?performance.now()+animationTime:0;
-  render(journey);
+  persist();render(journey);
   if(animate){sound.cue();motionTimer=setTimeout(unlock,animationTime+20);}
   else if(old.phase==='pickup'||next.phase==='receipt')sound.cue(true);
   sound.mix(['rain','heavy'].includes(conditions(next).weather),animate);
@@ -336,7 +419,7 @@ function togglePause(){
   if(!state||state.phase==='end')return;
   if(!paused){remaining=Math.max(0,movingUntil-performance.now());clearTimeout(motionTimer);}
   else movingUntil=remaining?performance.now()+remaining:0;
-  paused=!paused;render();
+  paused=!paused;persist();render();
   if(!paused)unlock();
   by(paused?'paused-resume':'pause')?.focus({preventScroll:true});
 }
@@ -362,17 +445,19 @@ function bindReport(s:State){
   renderMap(by<HTMLCanvasElement>('report-map')!,s.location,[],s.journeys,1,true);
   by<HTMLSelectElement>('compare-mode')!.onchange=e=>{compareMode=(e.target as HTMLSelectElement).value as WeatherMode;};
   by('compare')!.onclick=()=>{
-    compared=policyReplay(s,compareMode);render();
+    if(s.replayIncomplete)return;
+    compared=comparePolicy(s,compareMode);render();
     by('comparison-result')?.scrollIntoView({block:'nearest'});
   };
   by('replay')!.onclick=()=>{
     original=structuredClone(s);state=begin({...s.settings,mode:compareMode});compared=null;paused=false;
-    view.drive(null);render();window.scrollTo(0,0);
+    view.drive(null);persist();render();window.scrollTo(0,0);
   };
   by<HTMLButtonElement>('save-report')!.onclick=async()=>{
     const button=by<HTMLButtonElement>('save-report')!;button.disabled=true;
-    try{await exportReport(s,lang);notify('saved');}catch{notify('exportError');}
-    finally{button.disabled=false;}
+    const current=()=>state===s&&button.isConnected;
+    try{if(await exportReport(s,lang,current))notify('saved');}catch{if(current())notify('exportError');}
+    finally{if(current())button.disabled=false;}
   };
 }
 function handleVoice(command:string):boolean{
@@ -420,5 +505,11 @@ document.addEventListener('keydown',event=>{
   if(/^\d$/.test(event.key)&&handleVoice(event.key))event.preventDefault();
   if(event.key===' '&&state&&state.phase!=='end'&&!by<HTMLDialogElement>('modal')?.open){event.preventDefault();togglePause();}
 });
+window.addEventListener('storage',event=>{
+  if(event.key!==null&&event.key!==saveKey)return;
+  if(checkpoint.observe())persistenceResult('conflict');
+});
+document.addEventListener('visibilitychange',()=>view.resetFrameTime());
 window.addEventListener('resize',()=>{if(state?.phase==='end')renderMap(by<HTMLCanvasElement>('report-map')!,state.location,[],state.journeys,1,true);});
 render();
+if(initial.kind==='legacy')persist();

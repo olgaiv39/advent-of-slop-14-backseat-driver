@@ -295,3 +295,8 @@ dialog p { color: var(--muted); margin-top: .65rem; font-size: .86rem; }
 }
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto;}}
 .assumption-table input { width: 70px; min-height: 36px; }
+
+#storage-status[hidden]{display:none}
+#storage-status{margin:0 auto 1rem;width:min(92%,78rem);padding:.75rem 1rem;border:1px solid currentColor;border-radius:.45rem}
+#storage-status p{margin:0 0 .45rem}
+#storage-status button{margin-inline-end:.4rem}

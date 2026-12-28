@@ -1,5 +1,5 @@
-import { totals } from './engine';
-import type { State,Phase,Action } from './engine';
+import { endMinute, totals } from './engine';
+import type { State,comparePolicy } from './engine';
 import { t,num,money,clock,actionName,phaseName,weatherName,shiftSummary } from './i18n';
 import type { Language,Word } from './i18n';
 import { passengers, passengerFor } from './passengers';
@@ -8,7 +8,7 @@ import { renderMap } from './map';
 import { weatherModes,weatherSchedule } from './weather';
 import type { WeatherMode } from './weather';
 
-type ModeResult={shift:State; fallbacks:{minute:number;phase:Phase;original:Action|null;substitute:Action}[]; unused:number};
+type ModeResult=ReturnType<typeof comparePolicy>;
 export const recognise=(s:State):Word=>s.finished.some(p=>p.helpful)?'expert':
   s.ledger.unpaid>s.ledger.paid&&s.ledger.unpaid>3?'champion':
   s.settings.mode==='rain'||s.settings.mode==='heavy'?'rainPro':
@@ -43,9 +43,12 @@ export function compareMarkup(first:State,second:State,lang:Language,auto:ModeRe
       <tbody>${labels.map((key,i)=>`<tr><th scope="row">${t(lang,key)}</th><td>${value(firstNums[i]!,i)}</td><td>${value(secondNums[i]!,i)}</td><td>${diff(secondNums[i]!-firstNums[i]!,i)}</td></tr>`).join('')}</tbody></table>
     </div>
     <p class="comparison-explanation">${t(lang,'compareWhy')} ${t(lang,'hourly')}: <strong>${diff(secondNums[2]!-firstNums[2]!,2)}</strong> · ${t(lang,'completed')}: <strong>${diff(secondNums[3]!-firstNums[3]!,3)}</strong> · ${t(lang,'unpaid')}: <strong>${diff(secondNums[4]!-firstNums[4]!,4)}</strong> · ${t(lang,'waiting')}: <strong>${diff(secondNums[7]!-firstNums[7]!,7)}</strong>.</p>
-    ${auto?`<details><summary>${t(lang,'fallback')} · ${auto.fallbacks.length}</summary>
+    ${auto?`<p class="small-note" id="decision-match">${t(lang,'exactChoices')} ${auto.matched} · ${t(lang,'substitutedChoices')} ${auto.substituted} · ${t(lang,'unusedChoices')} ${auto.unused}</p>
+    ${auto.truncated?`<p class="small-note">${t(lang,'replayTruncated')}</p>`:''}
+    <details><summary>${t(lang,'fallback')} · ${auto.fallbacks.length}</summary>
       <p>${t(lang,'fallbackNote')}</p><ul>${auto.fallbacks.map(e=>`<li><time>${clock(e.minute)}</time> ${phaseName(lang,e.phase)} · ${e.original?actionName(lang,e.original):'—'} → ${actionName(lang,e.substitute)}</li>`).join('')}</ul><p>${t(lang,'unused')}: ${auto.unused}</p></details>`:''}
     <p class="small-note">${t(lang,'compareNote')}</p>
+    ${(auto&&!auto.historyMatches)||[first,second].some(s=>s.replayIncomplete||s.historicalAccounting||s.settings.itinerary==='original')?`<p class="small-note">${t(lang,'replayLimited')}</p>`:''}
   </div>`;
 }
 export function reportMarkup(s:State,lang:Language,original:State|null,mode:WeatherMode,result:ModeResult|null){
@@ -58,6 +61,8 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
    <header class="report-header"><div><p class="eyebrow">${t(lang,'report')} · 17:00–${clock(s.minute)}</p>
      <h1>${t(lang,'receiptTitle')}</h1><p>${shiftSummary(lang,s)}</p></div>
      <button id="save-report" class="primary" type="button" data-voice="4"><span class="key-number" aria-hidden="true">4</span> ${t(lang,'download')}</button></header>
+   ${s.minute>endMinute?`<p class="small-note" id="shift-overtime">${t(lang,'overtime')} · ${num(lang,s.minute-endMinute,2)} ${t(lang,'minutes')}</p>`:''}
+   ${s.historicalAccounting?`<p class="small-note">${t(lang,'historicAccounting')}</p>`:''}
    <div class="results-strip"><div><span>${t(lang,'hourly')}</span><strong>${money(lang,rate.hourly)}</strong></div>
     <div><span>${t(lang,'net')}</span><strong>${money(lang,rate.net)}</strong></div>
     <div><span>${t(lang,'completed')}</span><strong>${s.finished.length}</strong></div>
@@ -76,7 +81,9 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
      <p class="eyebrow">${t(lang,'history')} · ${weatherName(lang,s.settings.mode)}</p><h2>${t(lang,'compareTitle')}</h2><p>${t(lang,'compareIntro')}</p>
      <div class="compare-controls"><label>${t(lang,'weather')} <select id="compare-mode">${weatherModes.map(w=>`<option value="${w}" ${w===mode?'selected':''}>${weatherName(lang,w)}</option>`).join('')}</select></label>
        <button id="replay" type="button" data-voice="2"><span class="key-number" aria-hidden="true">2</span> ${t(lang,'replay')}</button>
-       <button id="compare" type="button" data-voice="3" class="primary">${t(lang,'compare')}</button></div>
+       <button id="compare" type="button" data-voice="3" class="primary" ${s.replayIncomplete?'disabled':''}>${t(lang,'compare')}</button></div>
+     ${s.settings.itinerary==='original'||s.historicalAccounting?`<p class="small-note">${t(lang,'replayLimited')}</p>`:''}
+     ${s.replayIncomplete?`<p class="small-note" id="replay-unavailable">${t(lang,'replayUnavailable')}</p>`:''}
      ${result?compareMarkup(s,result.shift,lang,result):original?compareMarkup(original,s,lang,null):''}
    </section>
    <div class="report-pair">
@@ -89,11 +96,12 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
    </div>
    </article>`;
 }
-export async function exportReport(s:State,lang:Language){
+export async function exportReport(s:State,lang:Language,current:()=>boolean=()=>true){
   const canvas=document.createElement('canvas');canvas.width=1440;canvas.height=1050;
   const c=canvas.getContext('2d');if(!c)throw Error('Canvas unavailable');
   const texture=new Image();texture.src='./art/palace.webp';
   try{await texture.decode();}catch{/* typography and route map still render */}
+  if(!current())return false;
   c.fillStyle='#efe4cf';c.fillRect(0,0,1440,1050);
   c.fillStyle='#111e28';c.fillRect(28,28,1384,305);
   if(texture.naturalWidth){
@@ -102,8 +110,10 @@ export async function exportReport(s:State,lang:Language){
   const shade=c.createLinearGradient(0,78,0,333);shade.addColorStop(0,'#15222d00');shade.addColorStop(1,'#0e1925ed');
   c.fillStyle=shade;c.fillRect(28,65,1384,268);
   c.fillStyle='#efe4cf';c.font='21px ui-monospace, monospace';c.fillText(`WARSZAWA   ·   17:00–${clock(s.minute)}   ·   ${weatherName(lang,s.settings.mode)}`,76,175);
+  if(s.minute>endMinute)c.fillText(`${t(lang,'overtime')} · ${num(lang,s.minute-endMinute,2)} ${t(lang,'minutes')}`,76,209,1270);
   c.font='italic 64px Georgia';c.fillText(t(lang,'title'),74,268,1290);
   c.fillStyle='#26363d';c.font='22px Georgia';c.fillText(t(lang,'receiptTitle'),74,381);
+  if(s.historicalAccounting){c.font='16px system-ui';c.fillText(t(lang,'historicAccounting'),390,381,960);}
   c.font='bold 34px Georgia';c.fillText(money(lang,totals(s).hourly),74,435);
   c.font='18px system-ui';c.fillText(t(lang,'hourly'),74,467);
   c.strokeStyle='#8c826c';c.beginPath();c.moveTo(74,488);c.lineTo(1364,488);c.stroke();
@@ -121,8 +131,11 @@ export async function exportReport(s:State,lang:Language){
   c.font='16px system-ui';c.fillStyle='#293634';
   c.fillText(t(lang,'mapNote'),830,923,530);c.fillText(t(lang,'operatingNote'),75,983,1288);
   c.strokeStyle='#7a7966';c.strokeRect(17,17,1406,1016);
-  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG export failed');
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
+  if(!current())return false;
+  if(!blob)throw Error('PNG export failed');
   const url=URL.createObjectURL(blob);const download=document.createElement('a');download.href=url;
   download.download=lang==='pl'?'piec-gwiazdek-raport.png':lang==='ru'?'pyat-zvyozd-otchet.png':'five-stars-shift-report.png';
   document.body.append(download);download.click();download.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  return true;
 }

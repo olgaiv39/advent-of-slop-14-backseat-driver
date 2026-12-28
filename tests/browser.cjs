@@ -9,6 +9,9 @@ const paint=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>req
 const command=(page,name)=>page.locator(`[data-action="${name}"]`).click();
 
 async function main(){
+  const {browserFixtures}=await import('./browser-fixtures.mjs');
+  const records=await browserFixtures();
+  const seedScript=record=>localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(record));
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
   const errors=[];
   if(capture)await fs.mkdir('qa-output',{recursive:true});
@@ -190,7 +193,6 @@ async function main(){
       await east.screenshot({path:'qa-output/preview.png'});
       await east.setViewportSize({width:1440,height:900});
     }
-    const originalEast=await saved(east);
     await east.close();
 
     async function scene(place,art,mode,name,viewport=[1440,900],language='en'){
@@ -225,16 +227,7 @@ async function main(){
     await scene('zabkowska','zabkowska','rain','praga-mobile',[390,844],'pl');
 
     const legacy=await open(1440,900,false,false);
-    await legacy.addInitScript(savedGame=>{
-      const state=savedGame.state;
-      delete state.settings.itinerary;
-      state.location='nowy';
-      state.minute=160;
-      state.ride={...state.ride,id:5,from:'stadium',to:'konst',started:160,patience:100,
-        pickup:{nodes:['nowy','stadium'],streets:['Most Poniatowskiego'],baseMinutes:8,km:2.65}};
-      savedGame.reduced=false;
-      localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(savedGame));
-    },originalEast);
+    await legacy.addInitScript(seedScript,records.legacy);
     await legacy.reload({waitUntil:'networkidle'});
     assert.deepEqual((await saved(legacy)).state.ride.pickup.nodes,['nowy','ponwest','poneast','stadium']);
     assert.equal((await saved(legacy)).state.settings.itinerary,'original');
@@ -246,21 +239,12 @@ async function main(){
     assert.equal((await saved(legacy)).state.location,'stadium');
     await legacy.close();
 
-    for(const [from,to,deck,name] of [
-      ['gdwest','gdeast','bridge-gd','Most Gdański'],
-      ['wzwest','wzeast','bridge-wz','Most Śląsko-Dąbrowski'],
-      ['siekwest','siekeast','bridge-siek','Most Siekierkowski'],
+    for(const [deck,name] of [
+      ['bridge-gd','Most Gdański'],['bridge-wz','Most Śląsko-Dąbrowski'],['bridge-siek','Most Siekierkowski'],
     ]){
       const crossing=await open(1280,800,false,false);
-      await crossing.addInitScript(({data,from,to,name})=>{
-        const state=data.state;
-        state.location=from;
-        state.minute=185;
-        state.ride={...state.ride,from:to,started:185,patience:100,
-          pickup:{nodes:[from,to],streets:[name],baseMinutes:3,km:1}};
-        data.reduced=false;
-        localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
-      },{data:originalEast,from,to,name});
+      const {data,destination:to}=records.crossing[deck];
+      await crossing.addInitScript(seedScript,data);
       await crossing.reload({waitUntil:'networkidle'});
       await command(crossing,'accept');
       await crossing.locator('#location-name').filter({hasText:name}).waitFor();
@@ -275,19 +259,9 @@ async function main(){
       ['koneser',9,'Białostocka','Białostocką','Białostocka'],
       ['stadium',5,'Zieleniecka','Zielenieckiej','Zieleniecka'],
     ];
-    for(const [place,id,...terms] of pickups){
+    for(const [place,,...terms] of pickups){
       const p=await open(1280,800);
-      await p.addInitScript(({data,place,id})=>{
-        const state=data.state;
-        state.location=place;
-        if(place==='stadium'){
-          state.minute=305;
-          state.settings.mode='heavy';
-        }
-        state.phase='pickup';
-        state.ride={...state.ride,id,from:place,to:'central',patience:100,deadline:null,trip:null};
-        localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data));
-      },{data:originalEast,place,id});
+      await p.addInitScript(seedScript,records.arrivals[place]);
       await p.reload({waitUntil:'networkidle'});
       for(const [i,l] of ['en','pl','ru'].entries()){
         await p.locator(`[data-lang="${l}"]`).click();
@@ -307,11 +281,7 @@ async function main(){
     await interchange.locator('#start-select').selectOption('targowa');
     await start(interchange,'clear');
     await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
-    const approaching=await saved(interchange);
-    approaching.state.ride.from='praga';
-    approaching.state.ride.patience=100;
-    approaching.state.ride.pickup={nodes:['targowa','praga'],streets:['Targowa'],km:.57,baseMinutes:3};
-    await interchange.evaluate(data=>localStorage.setItem('five-stars-warsaw-v1',JSON.stringify(data)),approaching);
+    await interchange.evaluate(seedScript,records.approaching);
     await interchange.reload({waitUntil:'networkidle'});
     await interchange.locator('#cockpit[data-scene="targowa"]').waitFor();
     const tramRequest=interchange.waitForResponse(response=>response.url().endsWith('/art/wilenski-tram.webp')&&response.ok());
@@ -346,6 +316,7 @@ async function main(){
       if(capture)await p.screenshot({path:`qa-output/after-${mode}.jpg`,quality:90});
       await p.close();
     }
+    await require('./browser-integrity.cjs').runBrowserIntegrity(browser,site,records);
     assert.deepEqual(errors,[]);
     console.log(`Passed the Targowa approach and moving junction traffic during dialogue, with clear-weather and rain cockpit checks. Passed east-bank scene loading, bridge animation, legacy map migration and localized pickups. Passed a full 540-minute shift (${final.finished.length} rides), all five weather modes, five requested viewports, three languages, saved game recovery, counterfactual replay, voice command integration with a mock microphone, wipers, pause, sound, and 1440 × 1050 PNG downloads.`);
   }finally{await browser.close();}

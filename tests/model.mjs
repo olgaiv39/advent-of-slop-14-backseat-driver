@@ -1,8 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-const vite=await createServer({server:{middlewareMode:true,watch:null},appType:'custom'});
-after(()=>vite.close());
+const vite=await createServer({server:{middlewareMode:true,watch:null,ws:false},optimizeDeps:{noDiscovery:true,include:[]},appType:'custom'});
 const economy=await vite.ssrLoadModule('/src/economy.ts');
 const model=await vite.ssrLoadModule('/src/engine.ts');
 const weather=await vite.ssrLoadModule('/src/weather.ts');
@@ -177,12 +176,28 @@ test('east-bank requests reuse the existing dispatch slots and update the trip l
   assert.equal(economy.cents(s.ledger.gross-before.gross),s.finished.at(-1).gross);
 });
 test('legacy saves repair pending road geometry while retaining the original itinerary and ledger',()=>{
-  const legacy=model.begin({...config,start:'nowy'});
+  // Build an internally consistent historical stop and retain representative old map geometry.
+  let legacy;
+  for(let seed=0;seed<64;seed++){
+    let trial=model.begin({...config,start:'nowy',seed,itinerary:'original'});
+    for(let i=0;i<70&&!(trial.phase==='offer'&&trial.ride.id===5);i++){
+      const options=model.actions(trial);
+      const preferred={offer:trial.ride?.id===1?'accept':'decline',pickup:'meet',route:'fast',voice:'explain',receipt:'next',dispatch:'wait'}[trial.phase];
+      trial=model.apply(trial,options.includes(preferred)?preferred:options[0]);
+    }
+    if(trial.ride?.id===5&&trial.ledger.gross>0&&trial.ride.pickup.nodes.join()==='nowy,ponwest,poneast,stadium'){
+      legacy=trial;
+      break;
+    }
+  }
+  assert(legacy);
+  assert.equal(legacy.ride.id,5);
+  assert(legacy.ledger.gross>0);
   delete legacy.settings.itinerary;
-  legacy.ride.from='stadium';
   legacy.ride.pickup={nodes:['nowy','stadium'],streets:['Most Poniatowskiego'],km:2.65,baseMinutes:8};
-  legacy.journeys=[{nodes:['wisla','praga','north'],paid:true,minutes:20}];
-  legacy.ledger.gross=85;
+  legacy.journeys.unshift({nodes:['wisla','praga','north'],paid:true,minutes:20});
+  const store=new Map();
+  globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
   persistence.save({version:1,lang:'ru',state:legacy,original:null,config,reduced:true,wipers:'normal',paused:false});
   const restored=persistence.load().state;
   assert.equal(restored.settings.itinerary,'original');
@@ -229,3 +244,9 @@ test('Targowa traffic stays in its corridor and clears the junction before confl
   }
   assert(junction.trafficAt(16).filter(v=>v.kind==='tram'&&!v.stopped).length>=2);
 });
+
+const {registerIntegrity}=await import('./integrity.mjs');
+await registerIntegrity(vite,{model,economy,persistence,routes,voice,config,simulate});
+const {registerReview}=await import('./review.mjs');
+await registerReview(vite,{model,persistence,config,simulate});
+after(()=>vite.close());

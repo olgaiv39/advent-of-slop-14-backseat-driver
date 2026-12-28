@@ -146,7 +146,9 @@ const share = (host: HTMLElement): [HTMLButtonElement, HTMLElement] => {
 
   const address = (): string => location.origin + location.pathname;
   let shown = false;
+  let copyGeneration=0;
   const open = (next: boolean): void => {
+    copyGeneration++;
     shown = next;
     menu.hidden = !shown;
     opener.setAttribute('aria-expanded', String(shown));
@@ -157,8 +159,15 @@ const share = (host: HTMLElement): [HTMLButtonElement, HTMLElement] => {
 
   opener.addEventListener('click', () => open(!shown));
   copy.addEventListener('click', async () => {
-    await navigator.clipboard.writeText(address());
-    copy.textContent = 'Link copied';
+    const generation=++copyGeneration;
+    try {
+      await navigator.clipboard.writeText(address());
+      if(generation===copyGeneration)copy.textContent = 'Link copied';
+    } catch {
+      if(generation!==copyGeneration)return;
+      const current=document.documentElement.lang;
+      copy.textContent=current==='pl'?'Nie udało się skopiować':current==='ru'?'Не удалось скопировать':'Could not copy link';
+    }
   });
   document.addEventListener('click', (event) => {
     if (!event.composedPath().includes(host)) open(false);
