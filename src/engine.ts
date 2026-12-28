@@ -21,7 +21,7 @@ export type Ride={
  patience:number;deadline:number|null;started:number;costBefore:number;mood:number;advice:boolean;
 };
 export type State={
-  version:1;settings:Settings; phase:Phase; minute:number; location:Place; index:number;ride:Ride|null;
+  version:1;replayIncomplete?:true;historicalAccounting?:true;settings:Settings; phase:Phase; minute:number; location:Place; index:number;ride:Ride|null;
   ledger:Ledger;fatigue:number;stress:number;quality:number;cancelled:number;finished:Pay[];
   journeys:Journey[]; log:Log[]; policy:Choice[]; shifts:Record<TrafficEvent,number>;
 };
@@ -83,10 +83,16 @@ export const planned=(s:State,choice:'time'|'distance')=>{
 };
 export const pickupExtra=(s:State)=>{
   const p=passengerFor(s.ride!.id,s.settings.itinerary==='original');
-  return (p.issue==='exit'||p.issue==='airport'||p.issue==='wrong'?.26:.08)*(conditions(s).factor.time-1);
+  const pickup=s.ride!.pickup;
+  const adjustment=(p.issue==='exit'||p.issue==='airport'||p.issue==='wrong'?.26:.08)*(conditions(s).factor.time-1);
+  // Faster conditions can still shorten a real approach, within its distance and duration.
+  return Math.max(adjustment,-Math.min(pickup.km,pickup.baseMinutes/3.1))||0;
 };
 export function actions(s:State):Action[]{
   const p=s.ride?passengerFor(s.ride.id,s.settings.itinerary==='original'):undefined;
+  if(s.phase==='offer'&&s.minute>=endMinute||s.phase==='dispatch'&&s.minute>=endMinute)return ['end'];
+  if(['offer','pickup','route','voice','receipt'].includes(s.phase)&&!p)return [];
+  if(s.phase==='dispatch'&&s.ride)return [];
   switch(s.phase){
     case 'offer':return [...(s.fatigue<82?['accept' as const]:[]),'decline','end'];
     case 'pickup':return p?.issue==='none'?['meet','cancel']:['meet','loop','cancel'];
@@ -219,6 +225,7 @@ export function policyReplay(original:State,mode:WeatherMode){
     row.push(choice.action);decisions.set(choice.key,row);
   }
   let s=begin({...original.settings,mode});
+  let matched=0;
   const fallbacks:{minute:number;phase:Phase;original:Action|null;substitute:Action}[]=[];
   for(let i=0;i<320&&s.phase!=='end';i++){
     const expected=decisions.get(policyKey(s))?.shift()??null;
@@ -229,11 +236,26 @@ export function policyReplay(original:State,mode:WeatherMode){
     const action=expected&&allowed.includes(expected)?expected:substitute;
     if(!action)break;
     if(action!==expected)fallbacks.push({minute:s.minute,phase:s.phase,original:expected,substitute:action});
+    else matched++;
     s=apply(s,action);
   }
-  if(s.phase!=='end'){
-    fallbacks.push({minute:s.minute,phase:s.phase,original:null,substitute:'end'});
-    s.phase='end';
-  }
-  return {shift:s,fallbacks,unused:[...decisions.values()].reduce((sum,list)=>sum+list.length,0)};
+  const truncated=s.phase!=='end';
+  if(truncated)s.phase='end';
+  return {shift:s,fallbacks,matched,substituted:fallbacks.length,truncated,unused:[...decisions.values()].reduce((sum,list)=>sum+list.length,0)};
+}
+
+function historyJson(value:unknown){
+  return JSON.stringify(value,(_key,entry)=>entry&&typeof entry==='object'&&!Array.isArray(entry)
+    ?Object.fromEntries(Object.keys(entry).sort().map(key=>[key,entry[key]])):entry);
+}
+
+export function comparePolicy(original:State,mode:WeatherMode){
+  const result=policyReplay(original,mode);
+  const control=mode===original.settings.mode?result:policyReplay(original,original.settings.mode);
+  const reproduced=control.shift;
+  const historyMatches=!control.truncated&&control.substituted===0&&control.unused===0
+    &&reproduced.minute===original.minute&&reproduced.location===original.location
+    &&reproduced.cancelled===original.cancelled&&reproduced.fatigue===original.fatigue&&reproduced.stress===original.stress
+    &&(['ledger','finished','log','journeys'] as const).every(k=>historyJson(reproduced[k])===historyJson(original[k]));
+  return {...result,historyMatches};
 }

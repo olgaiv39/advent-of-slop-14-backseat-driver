@@ -134,6 +134,21 @@ function baseTime(edge:Edge,minute:number, disruptions:TrafficEvent[]) {
   }
   return time;
 }
+export function routeAlong(nodes:Place[],minute:number,events:TrafficEvent[]):Route|null {
+  if(!nodes.length)return null;
+  const result:Route={nodes,streets:[],km:0,baseMinutes:0};
+  for(let i=1;i<nodes.length;i++){
+    const from=nodes[i-1]!;
+    const edge=edgeBetween(from,nodes[i]!);
+    if(!edge||!canDrive(edge,from,minute))return null;
+    const duration=baseTime(edge,minute,events);
+    if(!Number.isFinite(duration))return null;
+    result.streets.push(edge.street);
+    result.km+=edge.km;
+    result.baseMinutes+=duration;
+  }
+  return result;
+}
 export function route(from:Place,to:Place,minute:number,events:TrafficEvent[],preference:'time'|'distance'='time'):Route {
   const result=findRoute(from,to,minute,events,preference);
   if(!result)throw Error('Disconnected route '+from+' '+to);

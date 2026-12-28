@@ -59,7 +59,13 @@ export class Cockpit {
   route:Place[]=[];
   animation:Journey|null=null;
   progress=1;
-  paused=false;
+  private motionPaused=false;
+  get paused(){return this.motionPaused;}
+  set paused(value:boolean){
+    if(value!==this.motionPaused)this.resetFrameTime();
+    this.motionPaused=value;
+  }
+  resetFrameTime(){this.lastPaint=0;}
   reduced=false;
   low=false;
   wipers:Wipers='intermittent';
