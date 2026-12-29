@@ -17,6 +17,32 @@ export async function registerMaintenance(vite,{model,persistence,config,simulat
   const amount=(text,label)=>new RegExp(`<dt>${label}</dt><dd>([^<]*)</dd>`).exec(text)?.[1];
   const rounded=x=>Math.round((x+Number.EPSILON)*100)/100;
 
+  test('completed shift duration uses localized minutes below one hour and preserves earnings',()=>{
+    const cases=[
+      [0,'0 h','0 godz.','0 ч'],
+      [0.0001,'<0.1 min','<0,1 min','<0,1 мин'],
+      [2.5704,'2.6 min','2,6 min','2,6 мин'],
+      [15,'15 min','15 min','15 мин'],
+      [30,'30 min','30 min','30 мин'],
+      [45,'45 min','45 min','45 мин'],
+      [59.99,'59.9 min','59,9 min','59,9 мин'],
+      [60,'1 h','1 godz.','1 ч'],
+      [315,'5.3 h','5,3 godz.','5,3 ч'],
+      [555,'9.3 h','9,3 godz.','9,3 ч'],
+    ];
+    for(const [minute,...expected] of cases){
+      const state={...one,minute};
+      const {net,hourly}=model.totals(state);
+      assert.equal(hourly,minute?rounded(net*60/minute):0);
+      for(const [i,lang] of ['en','pl','ru'].entries()){
+        const markup=html(state,lang);
+        assert.equal(amount(markup,i18n.t(lang,'duration'))?.replace('&lt;','<'),expected[i],`${minute} minutes in ${lang}`);
+        assert.equal(amount(markup,i18n.t(lang,'net')),i18n.money(lang,net));
+        assert.equal(amount(markup,i18n.t(lang,'hourly')),i18n.money(lang,hourly));
+      }
+    }
+  });
+
   test('English ride and qualifying-rating counts inflect independently in the report',()=>{
     const expected=[
       [[],null],
@@ -148,7 +174,7 @@ export async function registerMaintenance(vite,{model,persistence,config,simulat
     assert.equal(amount(html(restored),'Most profitable ride'),'—');
   });
 
-  test('PNG and HTML share reconstructed or withheld cancellation costs',async()=>{
+  test('PNG and HTML share the short duration and reconstructed or withheld cancellation costs',async()=>{
     const documentBefore=globalThis.document, imageBefore=globalThis.Image, windowBefore=globalThis.window;
     const paint=[];
     const gradient={addColorStop(){}};
@@ -168,7 +194,7 @@ export async function registerMaintenance(vite,{model,persistence,config,simulat
         const edited=structuredClone(cancel);
         edited.ledger.cancellationLoss=20000;
         if(contextLost)edited.log=edited.log.filter(row=>row.action!=='cancel');
-        const state=read(edited).value.state;
+        const state={...read(edited).value.state,minute:2.5704};
         for(const lang of ['en','pl','ru']){
           paint.length=0;
           let ownershipChecks=0;
@@ -178,6 +204,10 @@ export async function registerMaintenance(vite,{model,persistence,config,simulat
           const figure=paint.find(([,x,y])=>x===label[1]+231&&y===label[2])?.[0];
           assert.equal(figure,amount(html(state,lang),i18n.t(lang,'cancelLoss')));
           assert.equal(figure,contextLost?'—':i18n.money(lang,cancel.ledger.cancellationLoss));
+          const durationLabel=paint.find(([text])=>text===i18n.t(lang,'duration'));
+          assert(durationLabel);
+          assert.equal(paint.find(([,x,y])=>x===durationLabel[1]+231&&y===durationLabel[2])?.[0],
+            amount(html(state,lang),i18n.t(lang,'duration')));
           assert(paint.some(([text,y])=>text===i18n.t(lang,contextLost?'supplementaryUnavailable':'supplementaryRecovered')&&y===75));
         }
       }
