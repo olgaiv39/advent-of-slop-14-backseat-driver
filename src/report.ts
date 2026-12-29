@@ -15,6 +15,11 @@ export const recognise=(s:State):Word=>s.finished.some(p=>p.helpful)?'expert':
   totals(s).rating>=4.65?'diplomat':'patient';
 const person=(id:number)=>passengers[id]?.name??'—';
 const reportNote=(status:'recovered'|'unavailable')=>status==='recovered'?'supplementaryRecovered':'supplementaryUnavailable';
+function shiftDuration(minutes:number,lang:Language){
+  if(minutes<=0||minutes>=60)return num(lang,minutes/60)+' '+t(lang,'hours');
+  const short=minutes<.1?'<'+num(lang,.1):num(lang,Math.min(minutes,59.9));
+  return short+' '+t(lang,'minutes');
+}
 function metrics(s:State,lang:Language){
   const n=(v:number)=>num(lang,v);
   const c=(v:number)=>money(lang,v);
@@ -26,7 +31,7 @@ function metrics(s:State,lang:Language){
     ['unpaid',n(s.ledger.unpaid)+' km'],['waiting',n(s.ledger.waiting)+' '+t(lang,'minutes')],
     ['idle',n(s.ledger.idle)+' '+t(lang,'minutes')],
     ['cancelLoss',s.reportAccounting?.cancellation==='unavailable'||s.ledger.cancellationLoss===null?'—':c(s.ledger.cancellationLoss)],
-    ['duration',n(s.minute/60)+' '+t(lang,'hours')],['completed',String(s.finished.length)],['cancels',String(s.cancelled)],
+    ['duration',shiftDuration(s.minute,lang)],['completed',String(s.finished.length)],['cancels',String(s.cancelled)],
     ['rating',net.rating?num(lang,net.rating,2)+' / 5':'—'],['fatigue',n(s.fatigue)+'%'],['stress',n(s.stress)+'%'],
   ] as const satisfies readonly (readonly [Word,string])[];
 }
@@ -92,7 +97,7 @@ export function reportMarkup(s:State,lang:Language,original:State|null,mode:Weat
      ${result?compareMarkup(s,result.shift,lang,result):original?compareMarkup(original,s,lang,null):''}
    </section>
    <div class="report-pair">
-    <section><h2>${t(lang,'finances')}</h2><dl class="statement">${values.map(([key,value])=>`<div><dt>${t(lang,key)}</dt><dd>${value}</dd></div>`).join('')}</dl><p class="small-note">${t(lang,'operatingNote')}</p></section>
+    <section><h2>${t(lang,'finances')}</h2><dl class="statement">${values.map(([key,value])=>`<div><dt>${t(lang,key)}</dt><dd>${value.replaceAll('<','&lt;')}</dd></div>`).join('')}</dl><p class="small-note">${t(lang,'operatingNote')}</p></section>
     <section class="logs"><h2>${t(lang,'timeline')}</h2>
       <details open><summary>${t(lang,'history')}</summary><ul>${weatherSchedule(s.settings.mode,s.settings.seed).filter(e=>e.minute<=s.minute).map(e=>`<li><time>${clock(e.minute)}</time> ${weatherName(lang,e.weather)}</li>`).join('')}</ul></details>
       <details><summary>${t(lang,'ratings')}</summary><ul>${s.finished.map(e=>`<li>${person(e.id)} · ${num(lang,e.rating,2)} / 5</li>`).join('')}</ul></details>
